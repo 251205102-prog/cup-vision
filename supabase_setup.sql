@@ -329,8 +329,6 @@ declare
   v_after_a integer;
   v_after_b integer;
   v_winner uuid := null;
-  v_forfeit_loser uuid := null;
-  v_new_status text := 'completed';
   v_my_prof public.cup_vision_profiles%rowtype;
 begin
   if v_uid is null then
@@ -409,21 +407,7 @@ begin
   end if;
 
   if p_opponent_disconnected then
-    if (case when v_is_a then v_m.seen_a else v_m.seen_b end) < now()-interval '3 seconds'
-      or (v_m.report_a_score_a is not null and v_m.report_b_score_a is not null)
-      or (now() < (case when v_is_a then v_m.seen_b+v_m.grace_b else v_m.seen_a+v_m.grace_a end)+interval '3 seconds'
-        and now() < coalesce(case when v_is_a then v_m.reply_due_b else v_m.reply_due_a end,'infinity'))
-      then
-      return jsonb_build_object('settled',false,'reason','unconfirmed');
-    end if;
-    v_new_status := 'forfeited';
-    if v_is_a then
-      v_actual_a := 1.0; v_actual_b := 0.0;
-      v_winner := v_m.player_a; v_forfeit_loser := v_m.player_b;
-    else
-      v_actual_a := 0.0; v_actual_b := 1.0;
-      v_winner := v_m.player_b; v_forfeit_loser := v_m.player_a;
-    end if;
+    return jsonb_build_object('settled',false,'reason','unconfirmed');
   else
     update public.cup_vision_matches set
       report_a_score_a=case when v_is_a then coalesce(report_a_score_a,v_score_a) else report_a_score_a end,
@@ -456,21 +440,14 @@ begin
     return jsonb_build_object('settled',false,'reason','expired');
   end if;
 
-  if v_new_status='forfeited' then
-    v_after_a := greatest(100, least(4000, v_m.rating_a_before + case when v_actual_a=1 then 16 else -48 end));
-    v_after_b := greatest(100, least(4000, v_m.rating_b_before + case when v_actual_b=1 then 16 else -48 end));
-    v_delta_a := v_after_a - v_m.rating_a_before;
-    v_delta_b := v_after_b - v_m.rating_b_before;
-  else
-    v_delta_a := public.cv_match_delta(v_m.rating_a_before, v_m.rating_b_before, v_actual_a,
-      abs(v_score_a-v_score_b));
-    v_delta_b := -v_delta_a;
-    v_after_a := v_m.rating_a_before + v_delta_a;
-    v_after_b := v_m.rating_b_before + v_delta_b;
-  end if;
+  v_delta_a := public.cv_match_delta(v_m.rating_a_before, v_m.rating_b_before, v_actual_a,
+    abs(v_score_a-v_score_b));
+  v_delta_b := -v_delta_a;
+  v_after_a := v_m.rating_a_before + v_delta_a;
+  v_after_b := v_m.rating_b_before + v_delta_b;
 
   update public.cup_vision_matches
-     set status = v_new_status, recovery_a = null, recovery_b = null,
+     set status = 'completed', recovery_a = null, recovery_b = null,
          rating_a_after = v_after_a,
          rating_b_after = v_after_b,
          delta_a = v_delta_a,
@@ -482,7 +459,7 @@ begin
          report_b_score_a = case when not v_is_a then v_score_a else report_b_score_a end,
          report_b_score_b = case when not v_is_a then v_score_b else report_b_score_b end,
          winner_id = v_winner,
-         forfeit_loser_id = v_forfeit_loser,
+         forfeit_loser_id = null,
          completed_at = now()
    where id = p_match_id;
 
@@ -515,7 +492,7 @@ begin
   return jsonb_build_object(
     'settled', true,
     'already_settled', false,
-    'status', v_new_status,
+    'status', 'completed',
     'winner_id',v_winner,
     'rating_before', case when v_is_a then v_m.rating_a_before else v_m.rating_b_before end,
     'rating_after', case when v_is_a then v_after_a else v_after_b end,
@@ -537,9 +514,9 @@ $$;
 -- ----------------------------------------------------------------------------
 -- 8. 途中退出・タブ閉鎖時の自己敗北確定 RPC（切断による敗北回避対策）
 -- ----------------------------------------------------------------------------
-create or replace function public.cv_forfeit_active_match(
+create or replace function public.cv_settle_loss(
   p_match_id uuid,
-  p_match_secret text
+  p_loser uuid
 )
 returns jsonb
 language plpgsql
@@ -547,7 +524,7 @@ security definer
 set search_path = pg_catalog
 as $$
 declare
-  v_uid uuid := auth.uid();
+  v_uid uuid := p_loser;
   v_m public.cup_vision_matches%rowtype;
   v_is_a boolean;
   v_actual_a numeric;
@@ -569,7 +546,7 @@ begin
   if v_m.id is null or v_m.status <> 'active' or v_m.seen_a is null or v_m.created_at <= now()-interval '12 minutes' then
     return jsonb_build_object('settled', false);
   end if;
-  if (v_uid <> v_m.player_a and v_uid <> v_m.player_b) or v_m.match_secret is distinct from p_match_secret then
+  if (v_uid <> v_m.player_a and v_uid <> v_m.player_b) then
     raise exception 'unauthorized';
   end if;
 
@@ -627,6 +604,70 @@ begin
   return jsonb_build_object('settled', true, 'status', 'forfeited');
 end;
 $$;
+revoke all on function public.cv_settle_loss(uuid,uuid) from public,anon,authenticated;
+
+create or replace function public.cv_forfeit_active_match(p_match_id uuid,p_match_secret text)
+returns jsonb language plpgsql security definer set search_path=pg_catalog as $$
+begin
+  if not exists(select 1 from public.cup_vision_matches where id=p_match_id
+    and auth.uid() in (player_a,player_b) and match_secret=p_match_secret)
+    then raise exception 'unauthorized'; end if;
+  return public.cv_settle_loss(p_match_id,auth.uid());
+end;
+$$;
+
+create index if not exists cv_active_seen on public.cup_vision_matches (least(seen_a,seen_b)) where status='active';
+
+create or replace function public.cv_expire_connections() returns void
+language plpgsql security definer set search_path=pg_catalog as $$
+declare m record; due_a timestamptz; due_b timestamptz;
+begin
+  for m in select * from public.cup_vision_matches where status='active' and seen_a is not null
+    and least(seen_a,seen_b)<now()-interval '3 seconds' for update skip locked loop
+    due_a := least(m.seen_a+m.grace_a+interval '3 seconds',m.reply_due_a);
+    due_b := least(m.seen_b+m.grace_b+interval '3 seconds',m.reply_due_b);
+    if due_a<=now() and due_b<=now() then
+      update public.cup_vision_matches set status='expired',completed_at=now() where id=m.id;
+      update public.cup_vision_profiles set active_match_id=null where active_match_id=m.id;
+    elsif due_a<=now() and m.seen_b>=due_a then
+      perform public.cv_settle_loss(m.id,m.player_a);
+    elsif due_b<=now() and m.seen_a>=due_b then
+      perform public.cv_settle_loss(m.id,m.player_b);
+    end if;
+  end loop;
+end;
+$$;
+revoke all on function public.cv_expire_connections() from public,anon,authenticated;
+
+create or replace function public.cv_my_match_state(p_id uuid,p_secret text) returns text
+language sql stable security definer set search_path=pg_catalog as $$
+  select status from public.cup_vision_matches where id=p_id and match_secret=p_secret
+    and auth.uid() in (player_a,player_b);
+$$;
+revoke all on function public.cv_my_match_state(uuid,text) from public,anon;
+grant execute on function public.cv_my_match_state(uuid,text) to authenticated;
+
+create or replace function public.cv_my_history(p_offset integer default 0)
+returns table(played_at timestamptz,opponent text,outcome text,my_score integer,their_score integer,
+ before_rating integer,after_rating integer,delta integer,finish text)
+language sql stable security definer set search_path=pg_catalog as $$
+  select m.completed_at,p.display_name,
+    case when m.winner_id is null then 'DRAW' when m.winner_id=auth.uid() then 'WIN' else 'LOSE' end,
+    case when m.player_a=auth.uid() then m.score_a else m.score_b end,
+    case when m.player_a=auth.uid() then m.score_b else m.score_a end,
+    case when m.player_a=auth.uid() then m.rating_a_before else m.rating_b_before end,
+    case when m.player_a=auth.uid() then m.rating_a_after else m.rating_b_after end,
+    case when m.player_a=auth.uid() then m.delta_a else m.delta_b end,
+    case when m.status='completed' then '通常決着' when m.winner_id=auth.uid() then '不戦勝' else '途中退出' end
+  from public.cup_vision_matches m join public.cup_vision_profiles p
+    on p.user_id=case when m.player_a=auth.uid() then m.player_b else m.player_a end
+  where auth.uid() in (m.player_a,m.player_b) and m.status in ('completed','forfeited')
+  order by m.completed_at desc,m.id desc limit 21 offset greatest(0,p_offset);
+$$;
+revoke all on function public.cv_my_history(integer) from public,anon;
+grant execute on function public.cv_my_history(integer) to authenticated;
+revoke select on public.cup_vision_matches from public,anon,authenticated;
+
 
 create or replace function public.cv_match_pulse(p_match_id uuid) returns void
 language sql security definer set search_path = pg_catalog as $$
@@ -723,4 +764,40 @@ revoke all on public.cup_vision_profiles from public, anon, authenticated;
 revoke all on function public.cv_leaderboard(text) from public;
 grant execute on function public.cv_leaderboard(text) to anon, authenticated;
 
+-- Store only mutually confirmed cumulative scores for an interrupted match.
+alter table public.cup_vision_matches alter column score_a set default 0,
+  alter column score_b set default 0,
+  add column if not exists confirmed_round integer not null default 0;
+create table if not exists public.cv_round_receipts (
+  match_id uuid references public.cup_vision_matches on delete cascade,
+  round_no integer not null, side_a boolean not null, points_a integer not null,
+  points_b integer not null, primary key(match_id,round_no,side_a)
+);
+alter table public.cv_round_receipts enable row level security;
+revoke all on public.cv_round_receipts from public,anon,authenticated;
+create or replace function public.cv_round_score(p_match uuid,p_round integer,p_mine integer,p_theirs integer)
+returns void language plpgsql security definer set search_path=pg_catalog as $$
+declare m public.cup_vision_matches%rowtype; a boolean; pa integer; pb integer;
+begin
+  select * into m from public.cup_vision_matches where id=p_match for update;
+  if m.id is null or auth.uid() is null or auth.uid() not in (m.player_a,m.player_b)
+    then raise exception 'unauthorized'; end if;
+  if m.status<>'active' or p_round<=m.confirmed_round then return; end if;
+  if p_round not between 1 and 4 or least(p_mine,p_theirs)<0 or greatest(p_mine,p_theirs)>1800
+    then raise exception 'invalid_score'; end if;
+  a:=m.player_a=auth.uid();
+  pa:=case when a then p_mine else p_theirs end;
+  pb:=case when a then p_theirs else p_mine end;
+  insert into public.cv_round_receipts values(p_match,p_round,a,pa,pb) on conflict do nothing;
+  if (select count(*) from public.cv_round_receipts where match_id=p_match and round_no=p_round
+    and points_a=pa and points_b=pb)=2 then
+    update public.cup_vision_matches set score_a=pa,score_b=pb,confirmed_round=p_round where id=p_match;
+  end if;
+end;
+$$;
+revoke all on function public.cv_round_score(uuid,integer,integer,integer) from public,anon;
+grant execute on function public.cv_round_score(uuid,integer,integer,integer) to authenticated;
+
+create extension if not exists pg_cron;
+select cron.schedule('cv-expire-connections','5 seconds','select public.cv_expire_connections()');
 commit;

@@ -1068,6 +1068,7 @@
 </head>
 <body>
   <dialog id="recoveryDialog" aria-labelledby="recoveryTitle">
+    <p id="recoveryRules" hidden>通信が切れると試合を一時停止します。再接続の猶予は1試合で合計15秒。残り時間内に戻れば再開できます。猶予切れ・途中退出は敗北となり、退出側はレート−48・現在の連勝は0、不戦勝側は＋16です（レート上下限を除く）。</p><p id="recoveryCause"></p>
     <h2 id="recoveryTitle">対戦を一時停止中</h2>
     <p role="status">再接続まで残り <strong id="recoverySeconds">15</strong> 秒</p>
     <button id="recoveryLeave" class="btn-ghost" type="button">敗北扱いで退出</button>
@@ -1121,6 +1122,12 @@
           </div>
         </div>
 
+        <form id="nameForm"><label>プレイヤー名 <input id="profileName" maxlength="12" required></label> <button class="btn-ghost">保存</button> <span id="nameStatus" role="status"></span></form>
+        <button id="historyButton" class="btn-secondary">対戦履歴</button>
+        <dialog id="historyDialog" aria-labelledby="historyTitle" style="max-width:92vw;max-height:80vh">
+          <form method="dialog"><button>閉じる</button></form><h2 id="historyTitle">ランク戦の対戦履歴</h2>
+          <ol id="historyRows"></ol><p id="historyStatus" role="status"></p><button id="historyMore">過去の対戦を見る</button>
+        </dialog>
         <button id="openRanks" type="button" class="btn-secondary">🏆 ランキング</button>
         <dialog id="rankDialog" aria-labelledby="rankHeading">
           <form method="dialog"><button class="btn-ghost" autofocus>閉じる</button></form>
@@ -1196,6 +1203,7 @@
       </div>
 
       <!-- 自分のレート・連勝ステータス -->
+      <p class="subbox">通信が切れると試合を一時停止します。再接続の猶予は1試合で合計15秒。残り時間内に戻れば再開できます。猶予切れ・途中退出は敗北となり、退出側はレート−48・現在の連勝は0、不戦勝側は＋16です（レート上下限を除く）。</p>
       <div id="mmMyProfileBox" class="subbox row-between">
         <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
           <strong id="mmMyRateBadge" style="font-family:monospace; font-size:16px; color:var(--accent);">RATE 1000</strong>
@@ -1774,9 +1782,9 @@
       </div>
 
       <div style="text-align:center; position:relative; z-index:2; padding:6px 0 2px;">
-        <h2 id="mrOutcomeTitle" class="victory-headline">VICTORY</h2>
+        <h2 id="mrOutcomeTitle" class="victory-headline">結果を確認中</h2>
         <p id="mrOutcomeSub" class="luxury-muted" style="margin:6px 0 0; font-size:13px;">
-          全4ラウンドの合計ポイントで勝利しました！
+          試合結果を確認しています。
         </p>
       </div>
 
@@ -3227,6 +3235,7 @@
             this.profile.userId = makeRandomUuid();
           }
 
+          this.profile.displayName = rankStorage.getItem("cv_name") || this.profile.displayName;
           // 前回ランクマッチ途中でタブを閉じて切断逃げした場合の未精算ペナルティ処理
           try {
             const pending = JSON.parse(rankStorage.getItem(RANK_ACTIVE_KEY) || 'null');
@@ -3264,7 +3273,7 @@
           if (!row || typeof row !== 'object') return;
           if (rankDialog.open) refreshRanks();
           if (row.user_id) this.profile.userId = String(row.user_id);
-          if (row.display_name) this.profile.displayName = String(row.display_name);
+          if (row.display_name) { this.profile.displayName = String(row.display_name); rankStorage.setItem('cv_name',this.profile.displayName); }
           if (row.rating !== undefined) this.profile.rating = Math.max(100, Math.min(4000, Number(row.rating) || ELO_INIT));
           if (row.wins !== undefined) this.profile.wins = Math.max(0, Number(row.wins) || 0);
           if (row.losses !== undefined) this.profile.losses = Math.max(0, Number(row.losses) || 0);
@@ -3304,8 +3313,8 @@
           applyStreakBadge(el.mmMyStreakBadge, p.currentStreak, false);
           if (el.mmMyStatsText) el.mmMyStatsText.textContent = `${p.wins}勝 ${p.losses}敗${drawTxt}（勝率 ${wr}） / 最高 ${p.bestStreak}連勝`;
 
-          if (el.mmNameInput && !el.mmNameInput.value) {
-            el.mmNameInput.value = p.displayName;
+          for (const input of [el.mmNameInput,el.liveNameInput,document.getElementById('profileName')]) {
+            if (document.activeElement !== input) input.value = p.displayName;
           }
         },
 
@@ -3359,8 +3368,9 @@
               session = anonData.session;
             }
 
+            const pendingName = rankStorage.getItem('cv_pending_name');
             const { data: profData, error: rpcErr } = await sb.rpc('cv_ensure_profile', {
-              p_name: this.profile.displayName
+              p_name: pendingName || null
             });
 
             if (rpcErr || !profData) {
@@ -3368,6 +3378,7 @@
               return;
             }
 
+            rankStorage.removeItem('cv_pending_name');
             this.backend = 'supabase';
             this.applyServerProfile(profData);
             await this.retrySavedResults();
@@ -3382,16 +3393,18 @@
 
         async updateDisplayName(newName) {
           const clean = (newName || '').trim().slice(0, 12);
-          if (!clean || clean === this.profile.displayName) return;
+          if (!clean) return false;
+          if (clean === this.profile.displayName) return true;
+          if (this.backend === 'supabase') {
+            const {data,error} = await this.sb.rpc('cv_ensure_profile',{p_name:clean});
+            if (error || !data) return false;
+            rankStorage.removeItem('cv_pending_name');
+          } else { rankStorage.setItem('cv_pending_name',clean); }
           this.profile.displayName = clean;
+          rankStorage.setItem('cv_name',clean);
           this.saveLocalProfile();
           this.refreshProfileUI();
-          if (this.backend === 'supabase' && this.sb) {
-            try {
-              const { data } = await this.sb.rpc('cv_ensure_profile', { p_name: clean });
-              if (data) this.refreshProfileUI();
-            } catch {}
-          }
+          return true;
         },
 
         async retrySavedResults() {
@@ -3451,12 +3464,7 @@
             } catch {}
           }
 
-          return {
-            matchId: `local_${makeRandomUuid()}`,
-            matchSecret,
-            supabaseRated: false,
-            oppRating
-          };
+          return {supabaseRated:false};
         },
 
         markActiveRankedMatch(info) {
@@ -3531,7 +3539,8 @@
                     return { ratingBefore: data.rating_before, ratingAfter: data.rating_after,
                       delta: data.delta, streakBefore, status: data.status, winner: data.winner_id };
                   }
-                  if (selfForfeit || data?.reason === 'disputed' || data?.reason === 'expired') break;
+                  if (data?.reason === 'expired') return {...unchanged,voidMatch:true};
+                  if (selfForfeit || data?.reason === 'disputed') break;
                   if (error && error.code && !String(error.code).startsWith('PGRST')) break;
                   await new Promise(resolve => setTimeout(resolve, 1500));
                 } while (Date.now() < deadline);
@@ -4285,6 +4294,7 @@
         syncMirrorNow();
 
         arena.phase = 'REVEAL';
+        arena.revealUntil=gameNow()+1290;
         arena.blackoutLeft = MAX_BLACKOUT_USES;
         arena.distractLeft = MAX_DISTRACT_USES;
         arena.usedFlash = false;
@@ -4380,6 +4390,10 @@
           }
         }, SAMPLE_TICK_MS);
 
+        startMixCountdown(myRun,maxMixMs);
+      }
+
+      function startMixCountdown(myRun,maxMixMs) {
         const updateMixCountdown = now => {
           if (myRun !== arena.runId || arena.phase !== 'MIXING') return;
           const elapsed = now - arena.mixStartTime;
@@ -4588,12 +4602,12 @@
         runFloorGuessCountdown(challengeObj.answerLimitMs, myRun, true);
       }
 
-      function runFloorGuessCountdown(limitMs, myRun, triggerTimeoutLocally) {
+      function runFloorGuessCountdown(limitMs, myRun, triggerTimeoutLocally, elapsed = 0) {
         if (arena.guessBackupTimerId) {
           clearInterval(arena.guessBackupTimerId);
           arena.guessBackupTimerId = null;
         }
-        arena.guessStartTime = gameNow();
+        arena.guessStartTime = gameNow()-elapsed;
         let lastSec = Math.ceil(limitMs / 1000);
 
         const stepGuess = now => {
@@ -4705,6 +4719,10 @@
           if (arena.usedDistractCount > 0) hzUsedParts.push(`画像×${arena.usedDistractCount}`);
           const timerTxt = arena.timerCode === 2 ? '1.3s' : arena.timerCode === 1 ? '2.0s' : '3.0s';
 
+          if (arena.live.supabaseRated && RankedService.sb) {
+            RankedService.sb.rpc('cv_round_score',{p_match:arena.live.matchId,p_round:arena.live.roundIndex,
+              p_mine:arena.live.myPoints,p_theirs:arena.live.oppPoints}).then(()=>{},()=>{});
+          }
           arena.live.roundHistory.push({
             round: arena.live.roundIndex,
             myRole: arena.role,
@@ -4855,6 +4873,7 @@
       async function showMatchResultScreen({ forfeitWin = false, selfLost = false } = {}) {
         clearArenaPhaseTimers();
         cleanupAllHazards();
+        sessionStorage.removeItem(checkpointKey);
         arena.live.matchFinished = true;
         arena.phase = 'MATCH_OVER';
 
@@ -4879,8 +4898,8 @@
             oppScore: oppFinal,
             oppRating,
             supabaseRated: arena.live.supabaseRated,
-            opponentDisconnected: forfeitWin,
-            selfForfeit: selfLost
+            opponentDisconnected: forfeitWin || selfLost,
+            selfForfeit: false
           });
           settleInfo = { ...res, isFriend: false };
         } else {
@@ -4892,6 +4911,8 @@
         if (settleInfo.status) {
           outcome = !settleInfo.winner ? 'draw' : settleInfo.winner === RankedService.profile.userId ? 'victory' : 'defeat';
           forfeitWin = settleInfo.status === 'forfeited' && outcome === 'victory';
+        } else if (arena.live.isRandomMatch) {
+          outcome = settleInfo.voidMatch ? 'void' : 'pending';
         } else if (selfLost) {
           outcome = 'defeat';
         } else if (forfeitWin) {
@@ -4903,9 +4924,12 @@
           ? '🌐 ランダムオンライン対戦（Eloレート戦）'
           : '🔑 フレンド対戦（レート・戦績変動なし）';
 
-        if (outcome === 'pending') {
-          el.mrOutcomeTitle.textContent = '通信切断';
-          el.mrOutcomeSub.textContent = 'サーバーで切断勝敗を確認できませんでした。';
+        if (outcome === 'void') {
+          el.mrOutcomeTitle.textContent='試合無効';
+          el.mrOutcomeSub.textContent='勝敗は記録されず、レートは変動しません。';
+        } else if (outcome === 'pending') {
+          el.mrOutcomeTitle.textContent = '結果未確定';
+          el.mrOutcomeSub.textContent = '確定した試合はタイトルの対戦履歴に表示されます。';
         } else if (outcome === 'victory') {
           el.mrOutcomeTitle.textContent = 'VICTORY';
           el.mrOutcomeSub.textContent = forfeitWin
@@ -5010,8 +5034,8 @@
 
         // 再戦の希望は試合開始時に初期化済み。同期中に届いた相手の希望を保持する。
         el.mrRematchStatus.classList.add('hidden');
-        el.matchRematchBtn.disabled = !arena.live.connected;
-        el.matchRematchBtn.textContent = arena.live.connected ? '🔄 この相手と再戦する' : '🔄 再戦不可（相手退出済）';
+        el.matchRematchBtn.disabled = !arena.live.connected || arena.live.transport === 'relay' || link.relay;
+        el.matchRematchBtn.textContent = el.matchRematchBtn.disabled ? '再戦には新しくマッチングしてください' : '🔄 この相手と再戦する';
 
         showOnlyScreen(el.matchResultScreen);
         if (outcome === 'victory') {
@@ -5744,6 +5768,8 @@
 
       async function startRandomMatchmaking() {
         await rankReady;
+        if (RankedService.backend !== 'supabase') { alert('ランク戦には戦績サーバーへの接続が必要です。'); return; }
+        const chosenName = el.mmNameInput.value.trim();
         await RankedService.retrySavedResults();
         if (RankedService.backend === 'supabase') {
           const { data } = await RankedService.sb.rpc('cv_ensure_profile', { p_name: null });
@@ -5754,8 +5780,8 @@
         ensureAudio();
 
         if (el.randomMatchScreen.classList.contains('hidden')) return;
-        mm.myName = (el.mmNameInput.value || '').trim() || RankedService.profile.displayName || 'チャレンジャー';
-        RankedService.updateDisplayName(mm.myName);
+        mm.myName = chosenName || RankedService.profile.displayName || 'チャレンジャー';
+        if (!await RankedService.updateDisplayName(mm.myName)) { alert("名前を保存できませんでした。"); return; }
         mm.myRating = RankedService.profile.rating;
         mm.myStreak = RankedService.profile.currentStreak;
         mm.active = true;
@@ -6014,10 +6040,11 @@
           link.pending.set(packet.seq, packet);
         }
         writeTransport(packet);
+        if (!volatilePackets.has(packet.t)) queueMicrotask(checkpoint);
       }
       function probePacket() {
         return { t: 'LINK', game: arena.live.matchId, probe: ++link.probe, echo: link.peerProbe,
-          ack: link.received, paused: pausedAt !== null };
+          ack: link.applied || 0, offline:!navigator.onLine, paused: pausedAt !== null };
       }
       function pauseLink() {
         if (!arena.live.connected || arena.live.matchFinished || !arena.live.matchId || pausedAt !== null) return;
@@ -6032,6 +6059,8 @@
         for (const cup of arena.cups) cup.grabbed = false;
         arena.handPos.active = false;
         document.getElementById('recoverySeconds').textContent = Math.ceil(link.budget/1000);
+        document.getElementById('recoveryRules').hidden = !arena.live.isRandomMatch;
+        document.getElementById('recoveryCause').textContent = !navigator.onLine ? 'この端末がオフラインです。' : '対戦相手との接続を確認しています。';
         document.getElementById('recoveryDialog').showModal();
         writeTransport(probePacket());
       }
@@ -6043,6 +6072,7 @@
         if (link.frame) writeTransport(link.frame);
       }
       function consumeProbe(packet) {
+        if (document.hidden && pausedAt !== null) return;
         if (!Number.isSafeInteger(packet.probe) || packet.probe <= link.peerProbe) return;
         link.peerProbe = packet.probe;
         for (const seq of link.pending.keys()) if (seq <= packet.ack) link.pending.delete(seq);
@@ -6054,8 +6084,11 @@
           endDisconnected(!navigator.onLine || link.ownOffline);
           return;
         }
-        if (pausedAt !== null && link.lastEcho >= link.resumeProbe) finishPause();
-        else if (packet.paused && pausedAt === null && link.peerPause !== true) pauseLink();
+        if (pausedAt !== null && !document.hidden && link.lastEcho >= link.resumeProbe) finishPause();
+        else if (packet.paused && pausedAt === null && link.peerPause !== true) {
+          pauseLink();
+          if (packet.offline) document.getElementById('recoveryCause').textContent='相手の端末がオフラインです。';
+        }
         link.peerPause = packet.paused;
       }
       // If WebRTC signaling is unavailable, authenticated ranked peers can exchange
@@ -6070,6 +6103,7 @@
           });
           if (state !== link || !arena.live.connected || !data) return;
           if (data.status === 'timed_out') { endDisconnected(true); return; }
+          if (data.status === 'expired') { endDisconnected(false); return; }
           if (data.status === 'forfeited') { endDisconnected(false); return; }
           const peer = data.peer;
           if (!peer?.ping || peer.ping.probe <= state.lastRelayProbe) return;
@@ -6081,8 +6115,95 @@
           if (peer.frame) receivePacket(peer.frame, arena.live.transport);
         } catch {} finally { state.exchanging = false; }
       }
+      const checkpointKey = 'cv_ranked_checkpoint_v1';
+      const roundFields = ['phase','role','cupCount','ballIdx','timerCode','mixDurationSec','flashOn','blackoutOn','distractOn','usedFlash','usedBlackoutCount','usedDistractCount','blackoutLeft','distractLeft'];
+      const matchFields = ['matchId','matchSecret','myName','oppName','isHost','firstShufflerIsHost','shufflerIsHost','roundIndex','myPoints','oppPoints','myWins','oppWins','roundHistory','roomCode','isRandomMatch','supabaseRated'];
+      const pickFields = (obj,keys) => Object.fromEntries(keys.map(k=>[k,obj[k]]));
+      function checkpoint() {
+        if (!arena.live.connected || !arena.live.matchId || arena.live.matchFinished || !arena.cups.length) return;
+        const now = gameNow();
+        const saved = {
+          reveal:Math.max(0,(arena.revealUntil||now)-now),
+          transport:arena.live.transport, localPeer:arena.live.peer?.id, remotePeer:link.peerId, owner:RankedService.profile.userId, savedAt:Date.now(), round:pickFields(arena,roundFields),
+          live:pickFields(arena.live,matchFields), positions:arena.cups.map(c=>[c.x,c.y]),
+          setup:Math.max(0,arena.setupDeadlineMs-now), mix:Math.max(0,now-arena.mixStartTime),
+          guess:Math.max(0,now-arena.guessStartTime), light:Math.max(0,arena.lightBusyUntil-now),
+          blackout:Math.max(0,arena.blackoutCooldownUntil-now), distract:Math.max(0,arena.distractCooldownUntil-now),
+          intermission:Math.max(0,(arena.live.nextRoundTimerId?.due ?? now)-now),
+          budget:link.budget-(pausedAt===null?0:Date.now()-link.started),
+          wire:pickFields(link,['sent','received','probe','peerProbe','frame']),pending:[...link.pending],applied:link.applied || 0
+        };
+        try { sessionStorage.setItem(checkpointKey,JSON.stringify(saved)); } catch {}
+      }
+      async function restoreMatch() {
+        let s;
+        try { s=JSON.parse(sessionStorage.getItem(checkpointKey)); } catch {}
+        if (!s || (s.live.supabaseRated && (s.owner!==RankedService.profile.userId || !RankedService.sb))) return false;
+        const {data,error}=s.live.supabaseRated ? await RankedService.sb.rpc('cv_my_match_state',{p_id:s.live.matchId,p_secret:s.live.matchSecret}) : {data:'active'};
+        const budget=s.budget-(Date.now()-s.savedAt);
+        if(error) return false;
+        if(data!=='active' || budget<=0) { sessionStorage.removeItem(checkpointKey); return false; }
+        Object.assign(arena,s.round,{context:'live'});
+        Object.assign(arena.live,s.live,{connected:true,matchFinished:false,transport:s.transport});
+        link=Object.assign(newLink(),s.wire,{received:s.applied,applied:s.applied,pending:new Map(s.pending),relay:s.live.supabaseRated,peerId:s.remotePeer,budget});
+        if (s.transport==='bc') {
+          arena.live.bc=new BroadcastChannel('cupvision_v4_'+s.live.roomCode);
+          arena.live.bc.onmessage=e=>receivePacket(e.data,'bc');
+        } else if (s.transport==='webrtc' && window.Peer && s.localPeer) {
+          const peer=new window.Peer(s.localPeer,{config:ICE_CONFIG});
+          arena.live.peer=peer;
+          peer.on('connection',attachDirectWebRtcConnHandlers);
+          peer.on('open',tickLink);
+        }
+        arena.runId++;
+        showOnlyScreen(el.floorArenaScreen);
+        buildArenaCups(s.positions);
+        arena.live.remoteTargets=arena.cups.map(c=>({x:c.x,y:c.y}));
+        pauseLink();
+        const now=gameNow();
+        arena.lightBusyUntil=now+s.light;
+        arena.blackoutCooldownUntil=now+s.blackout;
+        arena.distractCooldownUntil=now+s.distract;
+        if (arena.phase==='GUESSING') {
+          runFloorGuessCountdown(TIMER_PRESETS_MS[arena.timerCode],arena.runId,arena.role==='guesser',s.guess);
+        } else if (arena.phase==='MIXING' || arena.phase==='REVEAL') {
+          const resumeMix = () => {
+            arena.cups.forEach(c=>{ c.el.classList.remove('lifted'); c.ballEl.classList.remove('visible'); });
+            arena.mixStartTime=gameNow()-(s.round.phase==='MIXING'?s.mix:0);
+            arena.phase='MIXING';
+            updateArenaControlsUI();
+            el.floorPhaseBadge.textContent='R'+arena.live.roundIndex+'/'+TOTAL_MATCH_ROUNDS+'　シャッフル中';
+            if (arena.role==='guesser') startLiveGuesserRenderLoop(arena.runId);
+            else startMixCountdown(arena.runId,arena.mixDurationSec*1000);
+          };
+          if (arena.phase==='REVEAL') {
+            arena.revealUntil=now+s.reveal;
+            arena.cups.forEach(c=>{c.el.classList.add('lifted');if(c.hasBall)c.ballEl.classList.add('visible')});
+            const run=arena.runId;
+            gameTimeout(()=>{if(run===arena.runId && arena.phase==='REVEAL')resumeMix()},s.reveal);
+          } else resumeMix();
+        } else if (arena.phase==='RESULT') {
+          if(arena.live.isHost) arena.live.nextRoundTimerId=gameTimeout(()=>{
+            const next=arena.live.roundIndex+1;
+            sendLivePacket({t:'NEXT_ROUND',roundIndex:next});
+            startLiveRound(next,false);
+          },s.intermission);
+        } else {
+          const remaining=arena.phase==='SETUP'?s.setup:SETUP_LIMIT_MS;
+          arena.phase='SETUP';
+          startLiveSetupCountdown(arena.runId,remaining);
+        }
+        updateArenaControlsUI();
+        el.floorPhaseBadge.textContent='R'+arena.live.roundIndex+'/'+TOTAL_MATCH_ROUNDS+'　'+({SETUP:'設定中',REVEAL:'位置を確認中',MIXING:'シャッフル中',GUESSING:'回答中',RESULT:'ラウンド終了'})[arena.phase];
+        startLiveMatchHeartbeat();
+        tickLink();
+        return true;
+      }
+
       function tickLink() {
         if (!arena.live.connected || !arena.live.matchId) return;
+        checkpoint();
+        if (document.hidden && pausedAt !== null) return;
         const now = Date.now();
         if (!arena.live.matchFinished && now-link.lastAck > missedHeartbeatMs) pauseLink();
         if (pausedAt !== null) {
@@ -6113,7 +6234,7 @@
           RankedService.sb.rpc('cv_link_heartbeat',{p_match_id:arena.live.matchId}).then(({data}) => {
             if (link !== current || !arena.live.connected) return;
             if (data === 'reply') exchangeRecovery(current);
-            if (data === 'forfeited') endDisconnected(false);
+            if (data === 'forfeited' || data === 'expired') endDisconnected(false);
           },()=>{}).finally(()=>{current.pulsing=false;});
         }
       }
@@ -6135,8 +6256,11 @@
         }
         if (msg.seq) {
           const current = link;
-          current.delivery = (current.delivery || Promise.resolve()).then(() => {
-            if (current === link && arena.live.connected) return onLivePacket(msg, via);
+          current.delivery = (current.delivery || Promise.resolve()).then(async () => {
+            if (current !== link || !arena.live.connected) return;
+            await onLivePacket(msg,via);
+            current.applied=msg.seq;
+            checkpoint();
           }).catch(console.error);
         } else onLivePacket(msg, via);
       }
@@ -6193,6 +6317,8 @@
       async function openLiveChannel(code, asHost, opts = {}) {
         closeLiveConnections(false);
         arena.live.matchId = null;
+        await rankReady;
+        if (!opts.isRandomMatch && el.liveNameInput.value.trim() !== RankedService.profile.displayName) await RankedService.updateDisplayName(el.liveNameInput.value);
         arena.live.roomCode = code;
         arena.live.isHost = asHost;
         arena.live.isRandomMatch = !!opts.isRandomMatch;
@@ -6203,7 +6329,7 @@
         arena.live.oppWins = 0;
         arena.live.myPoints = 0;
         arena.live.oppPoints = 0;
-        arena.live.myName = opts.myName || (el.liveNameInput.value || '').trim() || RankedService.profile.displayName || (asHost ? 'ホスト' : 'ゲスト');
+        arena.live.myName = opts.myName || RankedService.profile.displayName || (asHost ? 'ホスト' : 'ゲスト');
 
         const mySummary = asHost ? RankedService.getPublicSummary(arena.live.myName) : await RankedService.guestSummary(arena.live.myName);
 
@@ -6275,16 +6401,34 @@
       }
 
       window.addEventListener('pagehide', event => {
-        if (event.persisted) { pauseLink(); return; }
+        pauseLink();
+        checkpoint();
+        if (event.persisted) return;
         stopRandomMatchmaking(true);
         closeLiveConnections(false);
       });
 
       document.addEventListener('visibilitychange', () => {
+        if (arena.live.connected && !arena.live.matchFinished) {
+          if (document.hidden) { pauseLink(); checkpoint(); }
+          else tickLink();
+        }
         if (!document.hidden && arena.live.peer && arena.live.peer.disconnected && !arena.live.peer.destroyed) {
           try { arena.live.peer.reconnect(); } catch {}
         }
       });
+
+      async function validRegistration(msg) {
+        if (!msg.supabaseRated || !RankedService.sb) return false;
+        const {data} = await RankedService.sb.rpc('cv_my_match_state',{p_id:msg.matchId,p_secret:msg.matchSecret});
+        return data === 'active';
+      }
+      function registrationFailed(notify) {
+        if (notify) writeTransport({t:'REGISTRATION_FAILED'});
+        closeLiveConnections(false);
+        openRandomMatchView(false);
+        alert('ランク戦をサーバーに登録できませんでした。通信を確認して再検索してください。');
+      }
 
       async function hostLaunchRematch() {
         if (!arena.live.connected || !arena.live.isHost) return;
@@ -6294,6 +6438,7 @@
         let reg = { matchId: makeRandomUuid(), matchSecret: '', supabaseRated: false };
         if (arena.live.isRandomMatch) {
           reg = await RankedService.registerRankedMatchOnHost(arena.live.oppProfile);
+          if (!reg.supabaseRated) return registrationFailed(true);
         }
         sendLivePacket({
           t: 'REMATCH_START',
@@ -6315,8 +6460,12 @@
       async function onLivePacket(msg, via) {
         if (!msg || typeof msg !== 'object') return;
         if (arena.live.transport && arena.live.transport !== via) return;
+        if (msg.t === 'REGISTRATION_FAILED') return registrationFailed(false);
         if (msg.t === 'PEER_LEFT') {
-          if (arena.live.connected) endDisconnected(false);
+          if (arena.live.supabaseRated && !arena.live.matchFinished) {
+            pauseLink();
+            document.getElementById('recoveryCause').textContent='相手の退出通知を受信しました。サーバーで確認しています。';
+          } else if (arena.live.connected) endDisconnected(false);
           return;
         }
 
@@ -6330,6 +6479,7 @@
           let reg = { matchId: makeRandomUuid(), matchSecret: '', supabaseRated: false };
           if (arena.live.isRandomMatch) {
             reg = await RankedService.registerRankedMatchOnHost(arena.live.oppProfile);
+          if (!reg.supabaseRated) return registrationFailed(true);
           }
 
           if (!arena.live.connected || arena.live.transport !== via) return;
@@ -6359,7 +6509,9 @@
           arena.live.transport = via;
           arena.live.oppName = msg.name || (msg.profile && msg.profile.name) || 'ホスト';
           arena.live.oppProfile = msg.profile || { rating: ELO_INIT, currentStreak: 0 };
+          if (arena.live.isRandomMatch && !msg.isRandomMatch) return registrationFailed(true);
           if (msg.isRandomMatch !== undefined) arena.live.isRandomMatch = !!msg.isRandomMatch;
+          if (arena.live.isRandomMatch && !await validRegistration(msg)) return registrationFailed(true);
           const firstRole = msg.firstShufflerIsHost !== undefined ? !!msg.firstShufflerIsHost : !!msg.shufflerIsHost;
           startLiveMatchHeartbeat();
 
@@ -6394,6 +6546,7 @@
         }
 
         if (msg.t === 'REMATCH_START' && !arena.live.isHost && arena.live.myRematchReady) {
+          if (arena.live.isRandomMatch && !await validRegistration(msg)) return registrationFailed(true);
           beginNewLiveMatch({
             firstShufflerIsHost: !!msg.firstShufflerIsHost,
             matchId: msg.matchId || '',
@@ -6441,6 +6594,7 @@
           arena.usedBlackoutCount = 0;
           arena.usedDistractCount = 0;
           arena.phase = 'REVEAL';
+        arena.revealUntil=gameNow()+1290;
           showFloorToast('', 'info');
           el.livePostRoundRow.classList.add('hidden');
           el.liveDisconnectBox.classList.add('hidden');
@@ -6555,12 +6709,12 @@
       }
 
       // 難易度設定15秒制限タイマー（両画面に表示・途中リセット不可・15秒経過で自動確定＆シャッフル開始）
-      function startLiveSetupCountdown(myRun) {
+      function startLiveSetupCountdown(myRun, remaining = SETUP_LIMIT_MS) {
         if (arena.setupTickTimerId) {
           clearInterval(arena.setupTickTimerId);
           arena.setupTickTimerId = null;
         }
-        arena.setupDeadlineMs = gameNow() + SETUP_LIMIT_MS;
+        arena.setupDeadlineMs = gameNow() + remaining;
         let lastWarnSec = 5;
 
         const renderSetupTick = () => {
@@ -7794,6 +7948,7 @@
           });
         }
 
+        sessionStorage.removeItem(checkpointKey);
         solo.runId++;
         arena.runId++;
         clearArenaPhaseTimers();
@@ -8230,9 +8385,73 @@
       }
       document.getElementById('openRanks').onclick = () => { rankDialog.showModal(); refreshRanks(); };
       rankSort.onchange = refreshRanks;
+      document.getElementById('nameForm').onsubmit = async event => {
+        event.preventDefault();
+        const name = document.getElementById('profileName').value;
+        await rankReady;
+        const saved = await RankedService.updateDisplayName(name);
+        document.getElementById('nameStatus').textContent = saved ? '保存しました' : '保存できませんでした';
+      };
+      const historyDialog = document.getElementById('historyDialog');
+      const historyRows = document.getElementById('historyRows');
+      const historyMore = document.getElementById('historyMore');
+      let historyRequest = 0;
+      async function loadHistory() {
+        const request = ++historyRequest;
+        const status = document.getElementById('historyStatus');
+        historyMore.disabled = true;
+        status.textContent = '読み込み中…';
+        try {
+          await rankReady;
+          const {data,error} = await RankedService.sb.rpc('cv_my_history',{p_offset:historyRows.children.length});
+          if (request !== historyRequest) return;
+          if (error) throw error;
+          for (const row of data.slice(0,20)) {
+            const li = document.createElement('li');
+            const score = row.my_score == null ? '得点記録なし' : row.my_score+' 対 '+row.their_score;
+            li.textContent = new Date(row.played_at).toLocaleString('ja-JP')+'　対 '+row.opponent+'　'+row.outcome+'（'+row.finish+'）　'+score+'　RATE '+row.before_rating+' → '+row.after_rating+'（'+(row.delta>0?'+':'')+row.delta+'）';
+            historyRows.append(li);
+          }
+          status.textContent = historyRows.children.length ? '' : '確定したランク戦はまだありません。';
+          historyMore.hidden = data.length <= 20;
+        } catch {
+          if (request === historyRequest) status.textContent = '履歴を取得できませんでした。接続後に再度お試しください。';
+        } finally { if (request === historyRequest) historyMore.disabled = false; }
+      }
+      historyMore.onclick = loadHistory;
+      document.getElementById('historyButton').onclick = () => {
+        historyRows.replaceChildren();
+        historyMore.hidden = false;
+        historyDialog.showModal();
+        loadHistory();
+      };
+
       const rankReady = RankedService.init();
       window.addEventListener('hashchange', checkStartupUrl);
-      checkStartupUrl();
+      let starting = false;
+      async function startFromLocation() {
+        if (starting || arena.live.connected) return;
+        starting = true;
+        try {
+          await rankReady;
+          if (sessionStorage.getItem(checkpointKey) && RankedService.backend !== 'supabase' && navigator.onLine)
+            await RankedService.init();
+          if (!await restoreMatch()) {
+            const saved=JSON.parse(sessionStorage.getItem(checkpointKey)||'null');
+            if (saved && Date.now()-saved.savedAt<saved.budget) {
+              el.homeSyncBadge.textContent='対戦への復帰を確認中…';
+              setTimeout(startFromLocation,800);
+            } else {
+              sessionStorage.removeItem(checkpointKey);
+              if (!saved) checkStartupUrl();
+            }
+          }
+        } finally { starting = false; }
+      }
+      window.addEventListener('online', () => {
+        if (sessionStorage.getItem(checkpointKey) && !arena.live.connected) startFromLocation();
+      });
+      startFromLocation();
     })();
   </script>
 </body>
