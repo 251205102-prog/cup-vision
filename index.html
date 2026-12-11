@@ -282,6 +282,7 @@
     .grid-5 { display: grid; grid-template-columns: repeat(5, 1fr); gap: 5px; }
 
     @media (max-width: 600px) {
+      .header, .header-actions { flex-wrap: wrap; }
       .grid-2-responsive { grid-template-columns: 1fr !important; }
       .grid-3-responsive { grid-template-columns: 1fr !important; }
       .grid-4-responsive { grid-template-columns: repeat(2, 1fr) !important; }
@@ -550,6 +551,8 @@
     #rankList li:nth-child(1) { background:#fff1b7; }
     #rankList li:nth-child(2) { background:#e8edf2; }
     #rankList li:nth-child(3) { background:#f4decc; }
+    #recoveryDialog { max-width:90vw; border:0; border-radius:16px; padding:24px; }
+    #recoveryDialog::backdrop { background:#25272b; }
     .stage-flash { position:absolute; inset:0; background:white; opacity:0; z-index:821; pointer-events:none; }
     .blackout-layer {
       position: absolute;
@@ -1064,6 +1067,11 @@
   </style>
 </head>
 <body>
+  <dialog id="recoveryDialog" aria-labelledby="recoveryTitle">
+    <h2 id="recoveryTitle">対戦を一時停止中</h2>
+    <p role="status">再接続まで残り <strong id="recoverySeconds">15</strong> 秒</p>
+    <button id="recoveryLeave" class="btn-ghost" type="button">敗北扱いで退出</button>
+  </dialog>
   <div class="container">
     <!-- ヘッダー -->
     <header class="header">
@@ -1075,6 +1083,7 @@
         </div>
       </div>
       <div class="header-actions">
+        <label class="btn-ghost"><input type="checkbox" id="softFlash"> 光刺激を軽減</label>
         <button id="soundToggle" class="btn-ghost" type="button">🔊 音ON</button>
         <button id="homeBtn" class="btn-ghost hidden" type="button">タイトルへ</button>
       </div>
@@ -1871,7 +1880,7 @@
       const TIMER_PRESETS_MS = [3000, 2000, 1300];
       const MAX_BLACKOUT_USES = 1;           // ブラックアウトは1ラウンド1回のみ
       const MAX_DISTRACT_USES = 2;           // 画像妨害は1ラウンド2回まで
-      const FLASH = Object.freeze({ durationMs: 500, opacity: 0.68, points: 100 });
+      const FLASH = Object.freeze({ durationMs: 800, blurPx: 24, opacity: 0.97, points: 100 });
       const BLACKOUT_DURATION_MS = 500;     // ブラックアウト暗転時間は0.5秒間
       const BLACKOUT_COOLDOWN_MS = 1900;
       const DISTRACT_COOLDOWN_MS = 1600;
@@ -2141,13 +2150,54 @@
       // ==========================================================
       // 妨害エフェクト制御 ＆ 確実なクリーンアップ
       // ==========================================================
+      // Match time stands still while transport retries and database pulses use wall time.
+      const graceMs = 15000;
+      const missedHeartbeatMs = 1400;
+      let pausedAt = null;
+      let spentMs = 0;
+      const gameNow = () => (pausedAt ?? performance.now()) - spentMs;
+      const gameTimers = new Set();
+      function armGameTimer(timer) {
+        timer.id = setTimeout(() => {
+          gameTimers.delete(timer);
+          timer.fn();
+        }, Math.max(0, timer.due - gameNow()));
+      }
+      function gameTimeout(fn, delay) {
+        const timer = { fn, due: gameNow() + delay };
+        gameTimers.add(timer);
+        if (pausedAt === null) armGameTimer(timer);
+        return timer;
+      }
+      function clearGameTimeout(timer) {
+        if (!timer) return;
+        clearTimeout(timer.id);
+        gameTimers.delete(timer);
+      }
+      function gameFrame(fn) {
+        requestAnimationFrame(() => {
+          if (pausedAt === null) fn(gameNow());
+          else gameTimeout(() => gameFrame(fn), 0);
+        });
+      }
+      function resumeClock() {
+        if (pausedAt === null) return;
+        spentMs += performance.now() - pausedAt;
+        pausedAt = null;
+        for (const timer of gameTimers) armGameTimer(timer);
+        for (const a of pausedAnimations) if (a.playState === 'paused') a.play();
+        pausedAnimations = [];
+        document.getElementById('recoveryDialog').close();
+      }
+      let pausedAnimations = [];
+
       const hazardRuntime = {
         timers: new Set(),
         rafTokens: new Set()
       };
 
       function scheduleHazardTimeout(fn, delayMs) {
-        const id = setTimeout(() => {
+        const id = gameTimeout(() => {
           hazardRuntime.timers.delete(id);
           fn();
         }, delayMs);
@@ -2156,7 +2206,7 @@
       }
 
       function cleanupAllHazards() {
-        for (const id of hazardRuntime.timers) clearTimeout(id);
+        for (const id of hazardRuntime.timers) clearGameTimeout(id);
         hazardRuntime.timers.clear();
         document.querySelectorAll('.stage-flash').forEach(node => node.remove());
         hazardRuntime.rafTokens.clear();
@@ -2177,11 +2227,26 @@
         });
       }
 
+      const softFlash = document.getElementById('softFlash');
+      softFlash.checked = matchMedia('(prefers-reduced-motion: reduce)').matches;
+      try {
+        const saved = localStorage.getItem('cv_soft_flash');
+        if (saved !== null) softFlash.checked = saved === 'true';
+      } catch {}
+      softFlash.onchange = () => {
+        try { localStorage.setItem('cv_soft_flash', String(softFlash.checked)); } catch {}
+      };
+
       function triggerStageFlash(blackoutLayer) {
         const overlay = document.createElement('div');
         overlay.className = 'stage-flash';
         blackoutLayer.after(overlay);
-        const animation = overlay.animate([{ opacity: FLASH.opacity }, { opacity: 0 }],
+        overlay.style.background = softFlash.checked ? '#66696d' : '#fff';
+        overlay.style.backdropFilter = overlay.style.webkitBackdropFilter = `blur(${FLASH.blurPx}px)`;
+        // Keep the veil opaque at onset even on devices without backdrop-filter.
+        const animation = overlay.animate([
+          { opacity: 1, offset: 0 }, { opacity: FLASH.opacity, offset: 0.22 }, { opacity: 0 }
+        ],
           { duration: FLASH.durationMs, easing: 'ease-out' });
         animation.onfinish = () => overlay.remove();
       }
@@ -2237,7 +2302,7 @@
 
           const token = { alive: true };
           hazardRuntime.rafTokens.add(token);
-          const t0 = performance.now();
+          const t0 = gameNow();
 
           function step(now) {
             if (!token.alive || !hazardRuntime.rafTokens.has(token)) {
@@ -2250,13 +2315,13 @@
             wrap.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0) scaleX(${flip})`;
 
             if (p < 1) {
-              requestAnimationFrame(step);
+              gameFrame(step);
             } else {
               hazardRuntime.rafTokens.delete(token);
               wrap.remove();
             }
           }
-          requestAnimationFrame(step);
+          gameFrame(step);
         } catch {}
       }
 
@@ -3122,7 +3187,6 @@
       const RankedService = {
         backend: 'local', // 'supabase' | 'local'
         sb: null,
-        accessToken: '',
         settledIds: new Set(),
         activeMatch: null, // { matchId, matchSecret, oppRating, oppUserId, supabaseRated, startedAt }
         profile: {
@@ -3170,7 +3234,7 @@
             if (pending && pending.matchId && !this.settledIds.has(pending.matchId)) {
               const ageMs = Date.now() - (Number(pending.startedAt) || 0);
               if (ageMs >= 0 && ageMs < 20 * 60 * 1000 && !pending.supabaseRated) {
-                const delta = calcEloDelta(this.profile.rating, pending.oppRating || ELO_INIT, 0);
+                const delta = -48;
                 this.profile.rating = Math.max(100, Math.min(4000, this.profile.rating + delta));
                 this.profile.losses += 1;
                 this.profile.currentStreak = 0;
@@ -3284,12 +3348,6 @@
             });
             this.sb = sb;
 
-            sb.auth.onAuthStateChange((_event, session) => {
-              if (session && session.access_token) {
-                this.accessToken = session.access_token;
-              }
-            });
-
             let { data: sessData } = await sb.auth.getSession();
             let session = sessData ? sessData.session : null;
             if (!session) {
@@ -3301,7 +3359,6 @@
               session = anonData.session;
             }
 
-            this.accessToken = session.access_token || '';
             const { data: profData, error: rpcErr } = await sb.rpc('cv_ensure_profile', {
               p_name: this.profile.displayName
             });
@@ -3339,6 +3396,16 @@
 
         async retrySavedResults() {
           if (this.backend !== 'supabase') return;
+          const leavePrefix = 'cv_leave_' + this.profile.userId + '_';
+          for (const key of Object.keys(rankStorage).filter(key => key.startsWith(leavePrefix))) {
+            const args = JSON.parse(rankStorage.getItem(key));
+            const {error} = await this.sb.rpc('cv_forfeit_active_match',args);
+            if (!error) {
+              rankStorage.removeItem(key);
+              const {data} = await this.sb.rpc('cv_ensure_profile',{p_name:null});
+              if (data) this.applyServerProfile(data);
+            }
+          }
           const prefix = 'cv_final_' + this.profile.userId + '_';
           try {
             for (const key of Object.keys(rankStorage).filter(key => key.startsWith(prefix))) {
@@ -3430,11 +3497,16 @@
           const unchanged = { ratingBefore, ratingAfter: ratingBefore, streakBefore, delta: 0 };
           if (supabaseRated) {
             const args = { p_match_id: matchId, p_match_secret: matchSecret };
+            const leaveKey = 'cv_leave_' + this.profile.userId + '_' + matchId;
+            if (selfForfeit) {
+              try { rankStorage.setItem(leaveKey, JSON.stringify(args)); } catch {}
+            }
             if (this.sb && this.backend === 'supabase') {
               try {
                 if (selfForfeit) {
                   const { data, error } = await this.sb.rpc('cv_forfeit_active_match', args);
-                  if (error || !data?.settled) {
+                  if (!error) rankStorage.removeItem(leaveKey);
+                  if (error) {
                     const { data: profile } = await this.sb.rpc('cv_ensure_profile', { p_name: null });
                     if (profile) this.applyServerProfile(profile);
                     return { ...unchanged, pending: true };
@@ -3443,7 +3515,7 @@
                 const report = { ...args, p_my_score: myScore, p_opp_score: oppScore,
                   p_opponent_disconnected: opponentDisconnected || selfForfeit };
                 const key = 'cv_final_' + this.profile.userId + '_' + matchId;
-                if (!report.p_opponent_disconnected) {
+                if (!selfForfeit) {
                   try { rankStorage.setItem(key, JSON.stringify(report)); } catch {}
                 }
                 const deadline = Date.now() + (opponentDisconnected ? 42000 : 12000);
@@ -3481,7 +3553,7 @@
             actual = 0;
           }
 
-          const rawDelta = calcEloDelta(ratingBefore, oppRating || ELO_INIT, actual);
+          const rawDelta = selfForfeit ? -48 : opponentDisconnected ? 16 : calcEloDelta(ratingBefore, oppRating || ELO_INIT, actual);
           const ratingAfter = Math.max(100, Math.min(4000, ratingBefore + rawDelta));
           const delta = ratingAfter - ratingBefore;
 
@@ -3511,31 +3583,7 @@
           };
         },
 
-        forfeitOnPageUnload() {
-          const active = this.activeMatch;
-          if (!active || !active.matchId || this.settledIds.has(active.matchId)) return;
 
-          // タブ閉鎖時の自己敗北をベストエフォートで通知する。
-          const url = (GAME_SETTINGS.supabaseUrl || '').trim().replace(/\/+$/, '');
-          const key = (GAME_SETTINGS.supabaseAnonKey || '').trim();
-          if (this.backend === 'supabase' && active.supabaseRated && url && key && this.accessToken) {
-            try {
-              fetch(`${url}/rest/v1/rpc/cv_forfeit_active_match`, {
-                method: 'POST',
-                keepalive: true,
-                headers: {
-                  'Content-Type': 'application/json',
-                  'apikey': key,
-                  'Authorization': `Bearer ${this.accessToken}`
-                },
-                body: JSON.stringify({
-                  p_match_id: active.matchId,
-                  p_match_secret: active.matchSecret
-                })
-              }).catch(() => {});
-            } catch {}
-          }
-        }
       };
 
       // ==========================================================
@@ -3619,14 +3667,13 @@
           conn: null,
           helloRetryId: null,
           heartbeatId: null,
-          lastPeerSeenMs: 0,
           lastSentMs: 0,
           remoteTargets: [],
           remoteHand: { x: 300, y: 260, active: false }
         }
       };
 
-      const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+      const wait = ms => new Promise(resolve => gameTimeout(resolve, ms));
 
       function clearArenaPhaseTimers() {
         if (arena.setupTickTimerId) {
@@ -3642,7 +3689,7 @@
           arena.guessBackupTimerId = null;
         }
         if (arena.live.nextRoundTimerId) {
-          clearTimeout(arena.live.nextRoundTimerId);
+          clearGameTimeout(arena.live.nextRoundTimerId);
           arena.live.nextRoundTimerId = null;
         }
       }
@@ -3870,7 +3917,7 @@
         el.floorHazardTriggerBar.classList.toggle('hidden', !showBar);
         if (!showBar) return;
 
-        const now = performance.now();
+        const now = gameNow();
         const flashBtn = document.getElementById('triggerFlashBtn');
         flashBtn.classList.toggle('hidden', !arena.flashOn);
         flashBtn.disabled = arena.usedFlash || now < arena.lightBusyUntil;
@@ -3993,7 +4040,7 @@
       function syncLiveSetupToPeer() {
         if (arena.context !== 'live' || arena.role !== 'shuffler' || arena.phase !== 'SETUP') return;
         const remainMs = arena.setupDeadlineMs > 0
-          ? Math.max(0, Math.round(arena.setupDeadlineMs - performance.now()))
+          ? Math.max(0, Math.round(arena.setupDeadlineMs - gameNow()))
           : SETUP_LIMIT_MS;
         sendLivePacket({
           t: 'SETUP_SYNC',
@@ -4020,7 +4067,7 @@
       }
 
       function activateShufflerFlash() {
-        const now = performance.now();
+        const now = gameNow();
         if (arena.phase !== 'MIXING' || arena.role !== 'shuffler' || !arena.flashOn ||
             arena.usedFlash || now < arena.lightBusyUntil) return;
         arena.usedFlash = true;
@@ -4033,7 +4080,7 @@
       }
 
       function activateShufflerBlackout() {
-        const now = performance.now();
+        const now = gameNow();
         if (arena.phase !== 'MIXING' || arena.role !== 'shuffler' || !arena.blackoutOn) return;
         if (arena.blackoutLeft <= 0 || now < arena.lightBusyUntil || now < arena.blackoutCooldownUntil) return;
 
@@ -4073,7 +4120,7 @@
 
       // 画像妨害発動：1ラウンド最大2回・実使用1回につき+50pt加算
       function activateShufflerDistract() {
-        const now = performance.now();
+        const now = gameNow();
         if (arena.phase !== 'MIXING' || arena.role !== 'shuffler' || !arena.distractOn) return;
         if (arena.distractLeft <= 0 || now < arena.distractCooldownUntil) return;
 
@@ -4148,7 +4195,7 @@
           offX: cup.x - pt.x,
           offY: cup.y - pt.y,
           lastX: cup.x,
-          lastTime: performance.now()
+          lastTime: gameNow()
         });
 
         arena.handPos = { x: cup.x, y: cup.y, active: true };
@@ -4162,7 +4209,7 @@
         e.preventDefault();
 
         const pt = clientToLogical(el.floorStage, e.clientX, e.clientY);
-        const now = performance.now();
+        const now = gameNow();
         const dt = Math.max(8, now - info.lastTime);
 
         info.cup.x = clampFloorX(pt.x + info.offX);
@@ -4303,7 +4350,7 @@
         arena.recLastQy = startSnapshot.map(p => quantY(p[1]));
         arena.recLastSampleTick = 0;
         arena.recCurrentTick = 0;
-        arena.mixStartTime = performance.now();
+        arena.mixStartTime = gameNow();
 
         if (arena.recTimerId) clearInterval(arena.recTimerId);
         arena.recTimerId = setInterval(() => {
@@ -4311,6 +4358,7 @@
             clearInterval(arena.recTimerId);
             return;
           }
+          if (pausedAt !== null) return;
           arena.recCurrentTick++;
           let emittedOnTick = false;
 
@@ -4356,16 +4404,16 @@
             arena.mixBackupTimerId = null;
             return;
           }
-          updateMixCountdown(performance.now());
+          updateMixCountdown(gameNow());
         }, 120);
 
         function mixTick(now) {
           if (myRun !== arena.runId || arena.phase !== 'MIXING') return;
           if (!updateMixCountdown(now)) {
-            requestAnimationFrame(mixTick);
+            gameFrame(mixTick);
           }
         }
-        requestAnimationFrame(mixTick);
+        gameFrame(mixTick);
       }
 
       function finishFloorShuffle() {
@@ -4449,7 +4497,7 @@
 
         el.floorPhaseBadge.textContent = '⚡ 相手の手さばきを目で追え！';
         const totalMs = Math.max(400, challengeObj.durationMs);
-        const startT = performance.now();
+        const startT = gameNow();
         const pendingHazards = (challengeObj.hazards || []).map(h => ({ ...h, fired: false }));
 
         await new Promise(resolve => {
@@ -4497,7 +4545,7 @@
             el.floorTimerFill.style.width = `${(((totalMs - elapsed) / totalMs) * 100).toFixed(1)}%`;
 
             if (elapsed < totalMs) {
-              requestAnimationFrame(frame);
+              gameFrame(frame);
             } else {
               cleanupAllHazards();
               for (let i = 0; i < arena.cups.length; i++) {
@@ -4510,7 +4558,7 @@
               resolve(true);
             }
           }
-          requestAnimationFrame(frame);
+          gameFrame(frame);
         });
 
         if (myRun !== arena.runId) return;
@@ -4545,7 +4593,7 @@
           clearInterval(arena.guessBackupTimerId);
           arena.guessBackupTimerId = null;
         }
-        arena.guessStartTime = performance.now();
+        arena.guessStartTime = gameNow();
         let lastSec = Math.ceil(limitMs / 1000);
 
         const stepGuess = now => {
@@ -4577,7 +4625,7 @@
         };
 
         arena.guessBackupTimerId = setInterval(() => {
-          if (stepGuess(performance.now())) {
+          if (stepGuess(gameNow())) {
             clearInterval(arena.guessBackupTimerId);
             arena.guessBackupTimerId = null;
           }
@@ -4585,16 +4633,16 @@
 
         function tick(now) {
           if (!stepGuess(now)) {
-            requestAnimationFrame(tick);
+            gameFrame(tick);
           }
         }
-        requestAnimationFrame(tick);
+        gameFrame(tick);
       }
 
       function onFloorGuesserPick(pickedId, isTimeout) {
         if (arena.phase !== 'GUESSING') return;
         const limitMs = TIMER_PRESETS_MS[arena.timerCode];
-        const reactionMs = isTimeout ? limitMs : Math.round(performance.now() - arena.guessStartTime);
+        const reactionMs = isTimeout ? limitMs : Math.round(gameNow() - arena.guessStartTime);
 
         if (arena.context === 'live') {
           sendLivePacket({ t: 'GUESS', pickedId, isTimeout, reactionMs });
@@ -4694,14 +4742,14 @@
             el.liveIntermissionText.textContent = `🔄 第${curR}ラウンド終了！ 役割を交代して第${nextR}ラウンドを開始します…`;
 
             if (arena.live.isHost) {
-              arena.live.nextRoundTimerId = setTimeout(() => {
+              arena.live.nextRoundTimerId = gameTimeout(() => {
                 arena.live.nextRoundTimerId = null;
                 if (!arena.live.connected || arena.context !== 'live') return;
                 sendLivePacket({ t: 'NEXT_ROUND', roundIndex: nextR });
                 startLiveRound(nextR, false);
               }, 2200);
             } else {
-              arena.live.nextRoundTimerId = setTimeout(() => {
+              arena.live.nextRoundTimerId = gameTimeout(() => {
                 arena.live.nextRoundTimerId = null;
                 if (!arena.live.connected || arena.context !== 'live') return;
                 if (arena.live.roundIndex === curR) {
@@ -4804,7 +4852,7 @@
         confettiRafId = requestAnimationFrame(drawFrame);
       }
 
-      async function showMatchResultScreen({ forfeitWin = false } = {}) {
+      async function showMatchResultScreen({ forfeitWin = false, selfLost = false } = {}) {
         clearArenaPhaseTimers();
         cleanupAllHazards();
         arena.live.matchFinished = true;
@@ -4832,7 +4880,7 @@
             oppRating,
             supabaseRated: arena.live.supabaseRated,
             opponentDisconnected: forfeitWin,
-            selfForfeit: false
+            selfForfeit: selfLost
           });
           settleInfo = { ...res, isFriend: false };
         } else {
@@ -4844,6 +4892,8 @@
         if (settleInfo.status) {
           outcome = !settleInfo.winner ? 'draw' : settleInfo.winner === RankedService.profile.userId ? 'victory' : 'defeat';
           forfeitWin = settleInfo.status === 'forfeited' && outcome === 'victory';
+        } else if (selfLost) {
+          outcome = 'defeat';
         } else if (forfeitWin) {
           outcome = settleInfo.pending ? 'pending' : 'victory';
         }
@@ -4864,7 +4914,7 @@
           SFX.victoryFanfare();
         } else if (outcome === 'defeat') {
           el.mrOutcomeTitle.textContent = 'DEFEAT';
-          el.mrOutcomeSub.textContent = `全${TOTAL_MATCH_ROUNDS}ラウンド決着。難易度の駆け引きと追従精度を磨いてリベンジしよう！`;
+          el.mrOutcomeSub.textContent = selfLost || settleInfo.status === 'forfeited' ? '再接続期限切れ、または途中退出による敗北です。' : `全${TOTAL_MATCH_ROUNDS}ラウンド決着。難易度の駆け引きと追従精度を磨いてリベンジしよう！`;
           SFX.defeatTone();
         } else {
           el.mrOutcomeTitle.textContent = 'DRAW';
@@ -5164,17 +5214,32 @@
 
       // マッチング成立後：既存のmm.gamePeerをそのまま1対1対戦用WebRTCセッションへ引き継ぐ（レースフリー設計）
       function attachDirectWebRtcConnHandlers(conn) {
+        if (arena.live.connected && (arena.live.transport !== 'webrtc' || conn.peer !== link.peerId)) {
+          conn.close();
+          return;
+        }
+        const ice = conn.peerConnection;
+        ice?.addEventListener('iceconnectionstatechange', () => {
+          if (arena.live.conn === conn && ['disconnected','failed'].includes(ice.iceConnectionState)) pauseLink();
+        });
+        const old = arena.live.conn;
         arena.live.conn = conn;
-        conn.on('data', data => onLivePacket(data, 'webrtc'));
+        link.peerId = conn.peer;
+        if (old && old !== conn) old.close();
+        conn.on('data', data => {
+          if (arena.live.conn === conn) receivePacket(data, 'webrtc');
+        });
+        conn.on('open', () => { if (arena.live.connected) tickLink(); });
         conn.on('close', () => {
-          if (arena.live.transport === 'webrtc') {
-            handleOpponentDisconnected();
-          }
+          if (arena.live.conn !== conn || arena.live.transport !== 'webrtc') return;
+          if (arena.live.matchFinished && link.pending.size === 0) endDisconnected(false);
+          else pauseLink();
         });
       }
 
       async function prepareDirectWebRtcMatchPeer(activePeer, asHost, partnerGamePeerId, myName, oppName, shufflerIsHost) {
         closeLiveConnections(false);
+        arena.live.matchId = null;
         arena.live.peer = activePeer;
         arena.live.isHost = asHost;
         arena.live.isRandomMatch = true;
@@ -5867,6 +5932,7 @@
 
       // リアルタイム1対1対戦通信（フレンドルーム ＆ ランクマッチ共通）
       function closeLiveConnections(notifyPeer = true) {
+        resumeClock();
         clearArenaPhaseTimers();
         cleanupAllHazards();
         if (arena.live.helloRetryId) {
@@ -5880,6 +5946,8 @@
         if (notifyPeer && arena.live.connected) {
           sendLivePacket({ t: 'PEER_LEFT' });
         }
+        arena.live.connected = false;
+        link = newLink();
         if (arena.live.bc) {
           try { arena.live.bc.close(); } catch {}
           arena.live.bc = null;
@@ -5896,12 +5964,11 @@
         arena.live.transport = null;
       }
 
-      function handleOpponentDisconnected() {
+      function endDisconnected(selfLost = false) {
         if (!arena.live.connected) return;
         if (arena.recTimerId) clearInterval(arena.recTimerId);
         const wasMatchOver = arena.live.matchFinished || arena.phase === 'MATCH_OVER';
         if (!wasMatchOver) arena.runId++;
-        const wasRankedInProgress = arena.context === 'live' && arena.live.isRandomMatch && !wasMatchOver;
         closeLiveConnections(false);
 
         // リザルト画面表示中に相手が抜けた場合は再戦ボタンのみ無効化
@@ -5914,22 +5981,7 @@
           return;
         }
 
-        // ランクマッチ進行中の相手切断は不戦勝（VICTORY）＆Eloレート確定！
-        if (wasRankedInProgress) {
-          showMatchResultScreen({ forfeitWin: true });
-          return;
-        }
-
-        arena.phase = 'DISCONNECTED';
-        el.vsSplashOverlay.classList.add('hidden');
-        el.arenaStatusDot.style.backgroundColor = 'var(--danger)';
-        el.floorPhaseBadge.textContent = '⚠️ 対戦相手との通信が切断されました';
-        el.floorStartMixBtn.classList.add('hidden');
-        el.floorFinishMixBtn.classList.add('hidden');
-        el.floorHazardTriggerBar.classList.add('hidden');
-        el.livePostRoundRow.classList.add('hidden');
-        el.liveDisconnectBox.classList.remove('hidden');
-        showFloorToast('⚠️ 対戦相手が退出しました', 'wrong');
+        showMatchResultScreen({ forfeitWin: !selfLost, selfLost });
       }
 
       function startLiveMatchHeartbeat() {
@@ -5938,22 +5990,167 @@
           arena.live.helloRetryId = null;
         }
         if (arena.live.heartbeatId) clearInterval(arena.live.heartbeatId);
-        arena.live.lastPeerSeenMs = Date.now();
-        arena.live.heartbeatId = setInterval(() => {
-          if (!arena.live.connected) return;
-          sendLivePacket({ t: 'LIVE_PING' });
-          if (arena.live.supabaseRated && !arena.live.matchFinished && RankedService.sb &&
-              Date.now() - (arena.live.lastPulse || 0) > 5000) {
-            arena.live.lastPulse = Date.now();
-            RankedService.sb.rpc('cv_match_pulse', { p_match_id: arena.live.matchId }).then(() => {}, () => {});
-          }
-          if (Date.now() - arena.live.lastPeerSeenMs > 7500) {
-            handleOpponentDisconnected();
-          }
-        }, 2200);
+        arena.live.heartbeatId = setInterval(tickLink, 350);
       }
 
-      function sendLivePacket(pkt) {
+      // Reliable actions survive a replacement data channel. Position frames are snapshots.
+      function newLink() {
+        return { budget: graceMs, sent: 0, received: 0, pending: new Map(), frame: null,
+          lastAck: Date.now(), probe: 0, peerProbe: 0, started: 0, dialAt: 0,
+          relay: false, exchanging: false, lastRelayProbe: 0, peerId: null };
+      }
+      let link = newLink();
+      const volatilePackets = new Set(['FRAME', 'SETUP_SYNC']);
+      const controlPackets = new Set(['HELLO','WELCOME','PEER_LEFT','REMATCH_REQ','REMATCH_START']);
+      function sendLivePacket(packet) {
+        if (!arena.live.connected || !arena.live.matchId || controlPackets.has(packet.t)) {
+          writeTransport(packet);
+          return;
+        }
+        packet = { ...packet, game: arena.live.matchId, round: arena.live.roundIndex };
+        if (volatilePackets.has(packet.t)) link.frame = packet;
+        else {
+          packet.seq = ++link.sent;
+          link.pending.set(packet.seq, packet);
+        }
+        writeTransport(packet);
+      }
+      function probePacket() {
+        return { t: 'LINK', game: arena.live.matchId, probe: ++link.probe, echo: link.peerProbe,
+          ack: link.received, paused: pausedAt !== null };
+      }
+      function pauseLink() {
+        if (!arena.live.connected || arena.live.matchFinished || !arena.live.matchId || pausedAt !== null) return;
+        pausedAt = performance.now();
+        link.started = Math.min(Date.now(), link.lastAck + missedHeartbeatMs);
+        link.resumeProbe = link.probe + 1;
+        for (const t of gameTimers) clearTimeout(t.id);
+        pausedAnimations = document.getElementById('floorArenaScreen').getAnimations({subtree:true})
+          .filter(a => a.playState === 'running');
+        pausedAnimations.forEach(a => a.pause());
+        arena.activePointers.clear();
+        for (const cup of arena.cups) cup.grabbed = false;
+        arena.handPos.active = false;
+        document.getElementById('recoverySeconds').textContent = Math.ceil(link.budget/1000);
+        document.getElementById('recoveryDialog').showModal();
+        writeTransport(probePacket());
+      }
+      function finishPause() {
+        link.ownOffline = false;
+        link.budget = Math.max(0,link.budget - (Date.now()-link.started));
+        resumeClock();
+        for (const packet of link.pending.values()) writeTransport(packet);
+        if (link.frame) writeTransport(link.frame);
+      }
+      function consumeProbe(packet) {
+        if (!Number.isSafeInteger(packet.probe) || packet.probe <= link.peerProbe) return;
+        link.peerProbe = packet.probe;
+        for (const seq of link.pending.keys()) if (seq <= packet.ack) link.pending.delete(seq);
+        if (packet.echo > (link.lastEcho || 0) && packet.echo <= link.probe) {
+          link.lastEcho = packet.echo;
+          link.lastAck = Date.now();
+        }
+        if (pausedAt !== null && Date.now()-link.started >= link.budget) {
+          endDisconnected(!navigator.onLine || link.ownOffline);
+          return;
+        }
+        if (pausedAt !== null && link.lastEcho >= link.resumeProbe) finishPause();
+        else if (packet.paused && pausedAt === null && link.peerPause !== true) pauseLink();
+        link.peerPause = packet.paused;
+      }
+      // If WebRTC signaling is unavailable, authenticated ranked peers can exchange
+      // the same acknowledged actions through Supabase until their data channel returns.
+      async function exchangeRecovery(state) {
+        if (state.exchanging || !arena.live.supabaseRated || !RankedService.sb) return;
+        state.exchanging = true;
+        try {
+          const {data} = await RankedService.sb.rpc('cv_recovery_exchange', {
+            p_match_id: arena.live.matchId, p_match_secret: arena.live.matchSecret,
+            p_packet: { request:pausedAt !== null, ping:probePacket(), actions:[...state.pending.values()].slice(0,32), frame:state.frame }
+          });
+          if (state !== link || !arena.live.connected || !data) return;
+          if (data.status === 'timed_out') { endDisconnected(true); return; }
+          if (data.status === 'forfeited') { endDisconnected(false); return; }
+          const peer = data.peer;
+          if (!peer?.ping || peer.ping.probe <= state.lastRelayProbe) return;
+          state.lastRelayProbe = peer.ping.probe;
+          state.relay = true;
+          receivePacket(peer.ping, arena.live.transport, true);
+          if (state !== link) return;
+          for (const p of peer.actions || []) receivePacket(p, arena.live.transport);
+          if (peer.frame) receivePacket(peer.frame, arena.live.transport);
+        } catch {} finally { state.exchanging = false; }
+      }
+      function tickLink() {
+        if (!arena.live.connected || !arena.live.matchId) return;
+        const now = Date.now();
+        if (!arena.live.matchFinished && now-link.lastAck > missedHeartbeatMs) pauseLink();
+        if (pausedAt !== null) {
+          const remain = link.budget - (now-link.started);
+          document.getElementById('recoverySeconds').textContent = Math.max(0,Math.ceil(remain/1000));
+          if (remain <= 0) {
+            endDisconnected(!navigator.onLine || link.ownOffline);
+            return;
+          }
+          const peer = arena.live.peer;
+          if (peer && !peer.destroyed && now-link.dialAt >= 1400) {
+            link.dialAt = now;
+            try {
+              if (peer.disconnected) peer.reconnect();
+              else if (!arena.live.isHost && link.peerId && (!arena.live.conn?.open || now-link.lastAck > 3000))
+                attachDirectWebRtcConnHandlers(peer.connect(link.peerId,{reliable:true}));
+            } catch {}
+          }
+        }
+        writeTransport(probePacket());
+        for (const p of link.pending.values()) writeTransport(p);
+        if (pausedAt !== null || link.relay || (arena.live.matchFinished && link.pending.size && now-link.lastAck > missedHeartbeatMs)) exchangeRecovery(link);
+        if (arena.live.supabaseRated && !arena.live.matchFinished &&
+            now-(link.pulsed || 0)>=1000 && !link.pulsing) {
+          const current = link;
+          current.pulsed = now;
+          current.pulsing = true;
+          RankedService.sb.rpc('cv_link_heartbeat',{p_match_id:arena.live.matchId}).then(({data}) => {
+            if (link !== current || !arena.live.connected) return;
+            if (data === 'reply') exchangeRecovery(current);
+            if (data === 'forfeited') endDisconnected(false);
+          },()=>{}).finally(()=>{current.pulsing=false;});
+        }
+      }
+      function receivePacket(msg, via, relayed = false) {
+        if (!msg || (arena.live.transport && via !== arena.live.transport)) return;
+        if (msg.game && msg.game !== arena.live.matchId) return;
+        if (msg.t === 'LINK') {
+          if (arena.live.connected && msg.game === arena.live.matchId) {
+            if (!relayed && msg.echo > (link.lastEcho || 0) && pausedAt === null) link.relay = false;
+            consumeProbe(msg);
+          }
+          return;
+        }
+        if (pausedAt !== null && msg.t !== 'PEER_LEFT') return;
+        if (volatilePackets.has(msg.t) && msg.round !== arena.live.roundIndex) return;
+        if (msg.seq) {
+          if (msg.seq !== link.received + 1) return;
+          link.received = msg.seq;
+        }
+        if (msg.seq) {
+          const current = link;
+          current.delivery = (current.delivery || Promise.resolve()).then(() => {
+            if (current === link && arena.live.connected) return onLivePacket(msg, via);
+          }).catch(console.error);
+        } else onLivePacket(msg, via);
+      }
+      window.addEventListener('offline', () => {
+        if (arena.live.connected) { link.ownOffline = true; pauseLink(); }
+      });
+      window.addEventListener('online', () => {
+        tickLink();
+        RankedService.retrySavedResults();
+      });
+      document.getElementById('recoveryDialog').addEventListener('cancel', e => e.preventDefault());
+      document.getElementById('recoveryLeave').onclick = returnToTitleScreen;
+
+      function writeTransport(pkt) {
         if (arena.live.transport === 'webrtc') {
           if (arena.live.conn && arena.live.conn.open) {
             try { arena.live.conn.send(pkt); } catch {}
@@ -5995,6 +6192,7 @@
 
       async function openLiveChannel(code, asHost, opts = {}) {
         closeLiveConnections(false);
+        arena.live.matchId = null;
         arena.live.roomCode = code;
         arena.live.isHost = asHost;
         arena.live.isRandomMatch = !!opts.isRandomMatch;
@@ -6012,7 +6210,7 @@
         if (typeof BroadcastChannel !== 'undefined') {
           const bc = new BroadcastChannel('cupvision_v4_' + code);
           arena.live.bc = bc;
-          bc.onmessage = ev => onLivePacket(ev.data, 'bc');
+          bc.onmessage = ev => receivePacket(ev.data, 'bc');
           if (asHost) {
             bc.postMessage({ t: 'HOST_READY', name: arena.live.myName });
           } else {
@@ -6076,10 +6274,10 @@
         } catch {}
       }
 
-      window.addEventListener('pagehide', () => {
-        RankedService.forfeitOnPageUnload();
+      window.addEventListener('pagehide', event => {
+        if (event.persisted) { pauseLink(); return; }
         stopRandomMatchmaking(true);
-        closeLiveConnections(true);
+        closeLiveConnections(false);
       });
 
       document.addEventListener('visibilitychange', () => {
@@ -6093,7 +6291,7 @@
         if (!arena.live.myRematchReady || !arena.live.oppRematchReady) return;
         arena.live.myRematchReady = false;
         const firstShufflerIsHost = Math.random() < 0.5;
-        let reg = { matchId: '', matchSecret: '', supabaseRated: false };
+        let reg = { matchId: makeRandomUuid(), matchSecret: '', supabaseRated: false };
         if (arena.live.isRandomMatch) {
           reg = await RankedService.registerRankedMatchOnHost(arena.live.oppProfile);
         }
@@ -6117,11 +6315,8 @@
       async function onLivePacket(msg, via) {
         if (!msg || typeof msg !== 'object') return;
         if (arena.live.transport && arena.live.transport !== via) return;
-        arena.live.lastPeerSeenMs = Date.now();
-
-        if (msg.t === 'LIVE_PING') return;
         if (msg.t === 'PEER_LEFT') {
-          if (arena.live.connected) handleOpponentDisconnected();
+          if (arena.live.connected) endDisconnected(false);
           return;
         }
 
@@ -6132,7 +6327,7 @@
           arena.live.oppProfile = msg.profile || { rating: ELO_INIT, currentStreak: 0 };
           startLiveMatchHeartbeat();
 
-          let reg = { matchId: '', matchSecret: '', supabaseRated: false };
+          let reg = { matchId: makeRandomUuid(), matchSecret: '', supabaseRated: false };
           if (arena.live.isRandomMatch) {
             reg = await RankedService.registerRankedMatchOnHost(arena.live.oppProfile);
           }
@@ -6218,7 +6413,7 @@
           arena.distractOn = !!msg.distractOn;
           // タイマーリセット不正防止：残り時間は短縮方向の同期のみ許可（延長は一切しない）
           if (typeof msg.setupRemainMs === 'number' && arena.setupDeadlineMs > 0) {
-            const syncedDeadline = performance.now() + Math.max(0, Math.min(SETUP_LIMIT_MS, msg.setupRemainMs));
+            const syncedDeadline = gameNow() + Math.max(0, Math.min(SETUP_LIMIT_MS, msg.setupRemainMs));
             if (syncedDeadline < arena.setupDeadlineMs) {
               arena.setupDeadlineMs = syncedDeadline;
             }
@@ -6270,20 +6465,20 @@
           arena.cups.forEach(c => c.ballEl.classList.remove('visible'));
 
           arena.phase = 'MIXING';
-          arena.mixStartTime = performance.now();
+          arena.mixStartTime = gameNow();
           el.floorPhaseBadge.textContent = `⚡ ${arena.live.oppName} が手で混ぜています！（最大 ${arena.mixDurationSec}秒）`;
           startLiveGuesserRenderLoop(myRun);
           return;
         }
 
         if (msg.t === 'HAZARD' && arena.role === 'guesser' && arena.phase === 'MIXING') {
-          if (msg.kind === 'flash' && arena.flashOn && !arena.usedFlash && performance.now() >= arena.lightBusyUntil) {
+          if (msg.kind === 'flash' && arena.flashOn && !arena.usedFlash && gameNow() >= arena.lightBusyUntil) {
             arena.usedFlash = true;
-            arena.lightBusyUntil = performance.now() + FLASH.durationMs;
+            arena.lightBusyUntil = gameNow() + FLASH.durationMs;
             updateStakeBarUI(true);
             triggerStageFlash(el.floorBlackoutLayer);
-          } else if (msg.kind === 'blackout' && arena.blackoutOn && performance.now() >= arena.lightBusyUntil && arena.usedBlackoutCount < MAX_BLACKOUT_USES) {
-            arena.lightBusyUntil = performance.now() + BLACKOUT_DURATION_MS;
+          } else if (msg.kind === 'blackout' && arena.blackoutOn && gameNow() >= arena.lightBusyUntil && arena.usedBlackoutCount < MAX_BLACKOUT_USES) {
+            arena.lightBusyUntil = gameNow() + BLACKOUT_DURATION_MS;
             arena.usedBlackoutCount++;
             updateStakeBarUI(true);
             triggerStageBlackout(el.floorBlackoutLayer, true);
@@ -6354,9 +6549,9 @@
           el.floorTimerLabel.textContent = `🖐 ${arena.live.oppName} がシャッフル中（設定 ${arena.mixDurationSec}秒）`;
           el.floorTimerText.textContent = `残り ${(remain / 1000).toFixed(1)} 秒`;
 
-          requestAnimationFrame(frame);
+          gameFrame(frame);
         }
-        requestAnimationFrame(frame);
+        gameFrame(frame);
       }
 
       // 難易度設定15秒制限タイマー（両画面に表示・途中リセット不可・15秒経過で自動確定＆シャッフル開始）
@@ -6365,7 +6560,7 @@
           clearInterval(arena.setupTickTimerId);
           arena.setupTickTimerId = null;
         }
-        arena.setupDeadlineMs = performance.now() + SETUP_LIMIT_MS;
+        arena.setupDeadlineMs = gameNow() + SETUP_LIMIT_MS;
         let lastWarnSec = 5;
 
         const renderSetupTick = () => {
@@ -6377,7 +6572,7 @@
             return;
           }
 
-          const remain = Math.max(0, arena.setupDeadlineMs - performance.now());
+          const remain = Math.max(0, arena.setupDeadlineMs - gameNow());
           const ratio = remain / SETUP_LIMIT_MS;
           const secFixed = (remain / 1000).toFixed(1);
 
@@ -6418,6 +6613,9 @@
 
       function beginNewLiveMatch({ firstShufflerIsHost, matchId = '', matchSecret = '', supabaseRated = false, oppProfile = null }) {
         clearArenaPhaseTimers();
+        resumeClock();
+        link = newLink();
+        link.peerId = arena.live.conn?.peer;
         arena.live.firstShufflerIsHost = !!firstShufflerIsHost;
         arena.live.roundIndex = 1;
         arena.live.myPoints = 0;
@@ -7583,6 +7781,7 @@
         if (inActiveRanked) {
           const ok = window.confirm('ランクマッチ対戦中です。途中退出すると敗北扱いとなりレート・連勝記録が変動します。退出しますか？');
           if (!ok) return;
+          sendLivePacket({ t: 'PEER_LEFT' });
           await RankedService.settleRankedMatch({
             matchId: arena.live.matchId,
             matchSecret: arena.live.matchSecret,
