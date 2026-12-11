@@ -541,6 +541,16 @@
       pointer-events: none !important;
     }
 
+    #rankDialog { width:min(92vw,36rem); max-height:80vh; box-sizing:border-box; border:1px solid #ccc; border-radius:16px; padding:18px; }
+    #rankDialog::backdrop { background:#17151abb; }
+    #rankDialog form { float:right; }
+    #rankList { padding:0; list-style:none; }
+    #rankList li { padding:10px; border-bottom:1px solid #ddd; overflow-wrap:anywhere; }
+    #rankList small { display:block; }
+    #rankList li:nth-child(1) { background:#fff1b7; }
+    #rankList li:nth-child(2) { background:#e8edf2; }
+    #rankList li:nth-child(3) { background:#f4decc; }
+    .stage-flash { position:absolute; inset:0; background:white; opacity:0; z-index:821; pointer-events:none; }
     .blackout-layer {
       position: absolute;
       inset: 0;
@@ -549,7 +559,7 @@
       z-index: 820;
       background: radial-gradient(circle at 50% 50%, #121110 0%, #070707 100%);
       opacity: 0;
-      transition: opacity 0.09s ease-in-out;
+      transition: none;
       display: flex;
       align-items: center;
       justify-content: center;
@@ -1088,6 +1098,7 @@
           </p>
         </div>
 
+        <small>光刺激にご注意ください。フラッシュを使う対戦では、ステージが一度明るくなります。</small>
         <!-- プレイヤー戦績＆レートステータスバー -->
         <div id="homeProfileBar" class="subbox" style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px;">
           <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
@@ -1100,6 +1111,15 @@
             <span id="homeRecordText">0勝 0敗（勝率 --%）</span>
           </div>
         </div>
+
+        <button id="openRanks" type="button" class="btn-secondary">🏆 ランキング</button>
+        <dialog id="rankDialog" aria-labelledby="rankHeading">
+          <form method="dialog"><button class="btn-ghost" autofocus>閉じる</button></form>
+          <h2 id="rankHeading">ランキング</h2>
+          <label>集計項目 <select id="rankSort"><option value="rating">レート</option><option value="wins">通算勝利数</option><option value="streak">最高連勝数</option></select></label>
+          <p id="ownRank" role="status"></p>
+          <ol id="rankList"></ol>
+        </dialog>
 
         <!-- 対戦方法の選択：ランダムオンライン対戦 vs フレンド対戦 -->
         <div class="cta-row">
@@ -1144,7 +1164,8 @@
         <div class="subbox row-between">
           <span style="font-size:12px; font-weight:700; color:var(--text-muted);">妨害オプション（初期OFF）：</span>
           <div style="display:flex; gap:6px; flex-wrap:wrap;">
-            <button id="soloBlackoutToggle" class="btn-ghost" type="button">🌑 ブラックアウト(1秒): OFF</button>
+            <button id="soloFlashToggle" class="btn-ghost" type="button">フラッシュ: OFF</button>
+            <button id="soloBlackoutToggle" class="btn-ghost" type="button">🌑 ブラックアウト(0.5秒): OFF</button>
             <button id="soloDistractToggle" class="btn-ghost" type="button">🐱 特大画像妨害: OFF</button>
           </div>
         </div>
@@ -1395,6 +1416,7 @@
             <div class="subbox" style="display:flex; flex-direction:column; justify-content:space-between; gap:6px;">
               <span class="hud-label" style="font-weight:700;">⑤ 妨害設定（実使用時のみpt加算）：</span>
               <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                <button id="arenaFlashToggle" class="btn-ghost" type="button">フラッシュ: OFF</button>
                 <button id="arenaBlackoutToggle" class="btn-ghost" type="button" style="flex:1;">🌑 暗転(1回/+200): OFF</button>
                 <button id="arenaDistractToggle" class="btn-ghost" type="button" style="flex:1;">🐱 特大画像(2回/+50): OFF</button>
               </div>
@@ -1419,7 +1441,7 @@
           <div id="floorCupsLayer" style="position:relative; width:100%; height:100%;"></div>
           <div id="floorHandGhost" class="hand-ghost hidden">🖐</div>
           <div id="floorDistractLayer" class="distract-layer"></div>
-          <div id="floorBlackoutLayer" class="blackout-layer"><span class="blackout-watermark">BLACKOUT 1.0s</span></div>
+          <div id="floorBlackoutLayer" class="blackout-layer"><span class="blackout-watermark">BLACKOUT 0.5s</span></div>
 
           <!-- ★ マッチング成立時のVSイントロ演出オーバーレイ（レート・連勝・炎称号表示） ★ -->
           <div id="vsSplashOverlay" class="vs-overlay hidden">
@@ -1445,8 +1467,9 @@
 
         <!-- ★ 混ぜる側専用：シャッフル中の妨害発動ボタンバー ★ -->
         <div id="floorHazardTriggerBar" class="grid-2 hidden">
+          <button id="triggerFlashBtn" class="hazard-trigger-btn" type="button">フラッシュ</button>
           <button id="triggerBlackoutBtn" class="hazard-trigger-btn" type="button">
-            <span>🌑 ブラックアウト(1秒)</span>
+            <span>🌑 ブラックアウト(0.5秒)</span>
             <span id="blackoutRemainBadge" class="hazard-count-pill">残り1回 (+200pt)</span>
             <div id="blackoutCooldownBar" class="cooldown-bar"></div>
           </button>
@@ -1461,7 +1484,7 @@
         <!-- 相手画面リアルタイム見え方ミニモニター -->
         <div id="mirrorBox" class="subbox hidden" style="display:flex; flex-direction:column; gap:8px;">
           <div class="row-between" style="font-size:12px;">
-            <strong style="color:var(--accent);">📺 相手スマホ・PCからのリアルタイム見え方（特大妨害・1秒暗転も反映）</strong>
+            <strong style="color:var(--accent);">📺 相手スマホ・PCからのリアルタイム見え方（画像妨害・0.5秒暗転・フラッシュも反映）</strong>
             <span style="color:var(--text-muted);">透視なし・60fps補間</span>
           </div>
           <div id="mirrorStage" class="floor-stage" style="max-width:320px; margin:0 auto; background:var(--surface);">
@@ -1848,7 +1871,8 @@
       const TIMER_PRESETS_MS = [3000, 2000, 1300];
       const MAX_BLACKOUT_USES = 1;           // ブラックアウトは1ラウンド1回のみ
       const MAX_DISTRACT_USES = 2;           // 画像妨害は1ラウンド2回まで
-      const BLACKOUT_DURATION_MS = 1000;     // ブラックアウト暗転時間は1.0秒間
+      const FLASH = Object.freeze({ durationMs: 500, opacity: 0.68, points: 100 });
+      const BLACKOUT_DURATION_MS = 500;     // ブラックアウト暗転時間は0.5秒間
       const BLACKOUT_COOLDOWN_MS = 1900;
       const DISTRACT_COOLDOWN_MS = 1600;
       const SETUP_LIMIT_MS = 15000;          // 難易度・配置設定の制限時間15秒
@@ -2134,6 +2158,7 @@
       function cleanupAllHazards() {
         for (const id of hazardRuntime.timers) clearTimeout(id);
         hazardRuntime.timers.clear();
+        document.querySelectorAll('.stage-flash').forEach(node => node.remove());
         hazardRuntime.rafTokens.clear();
 
         ['soloBlackoutLayer', 'floorBlackoutLayer', 'mirrorBlackoutLayer'].forEach(id => {
@@ -2152,14 +2177,22 @@
         });
       }
 
-      function triggerStageBlackout(layerEl, durMs, playSound = true) {
+      function triggerStageFlash(blackoutLayer) {
+        const overlay = document.createElement('div');
+        overlay.className = 'stage-flash';
+        blackoutLayer.after(overlay);
+        const animation = overlay.animate([{ opacity: FLASH.opacity }, { opacity: 0 }],
+          { duration: FLASH.durationMs, easing: 'ease-out' });
+        animation.onfinish = () => overlay.remove();
+      }
+
+      function triggerStageBlackout(layerEl, playSound = true) {
         if (!layerEl) return;
-        const clampedMs = Math.max(300, Math.min(1200, Math.round(durMs || BLACKOUT_DURATION_MS)));
         if (playSound) SFX.blackout();
         layerEl.classList.add('active');
         scheduleHazardTimeout(() => {
           layerEl.classList.remove('active');
-        }, clampedMs);
+        }, BLACKOUT_DURATION_MS);
       }
 
       // ステージ高さの70〜104%を占める特大サイズでコップより手前を横断（操作・当たり判定への影響ゼロ）
@@ -2369,7 +2402,7 @@
         const msgBytes = enc.encode((rec.msg || '').slice(0, 24));
         const hzList = Array.isArray(rec.hazards) ? rec.hazards.slice(0, 8) : [];
         const mixSec = clampMixSec(rec.mixDurationSec);
-        const useV5 = !!(rec.blackoutOn || rec.distractOn || hzList.length > 0 || mixSec !== 9);
+        const useV5 = !!(rec.flashOn || rec.blackoutOn || rec.distractOn || hzList.length > 0 || mixSec !== 9);
 
         const payload = [];
         payload.push(((rec.cupCount - 3) & 0x03) | ((rec.ballIdx & 0x07) << 2) | ((rec.timerCode & 0x03) << 5));
@@ -2397,12 +2430,14 @@
         for (const b of msgBytes) payload.push(b);
 
         if (useV5) {
-          const flags = (rec.blackoutOn ? 1 : 0) | (rec.distractOn ? 2 : 0) | ((mixSec & 0x1F) << 2);
+          const flags = (rec.flashOn ? 128 : 0) | (rec.blackoutOn ? 1 : 0) | (rec.distractOn ? 2 : 0) | ((mixSec & 0x1F) << 2);
           payload.push(flags, hzList.length);
           for (const h of hzList) {
             const tk = Math.max(0, Math.min(60000, Math.round(h.tick || 0)));
             payload.push(tk & 0xFF, (tk >> 8) & 0xFF);
-            if (h.kind === 'blackout') {
+            if (h.kind === 'flash') {
+              payload.push(2, 0, 0);
+            } else if (h.kind === 'blackout') {
               payload.push(0, Math.max(30, Math.min(150, Math.round((h.durMs || BLACKOUT_DURATION_MS) / 10))), 0);
             } else {
               const b2 = 1 | (((h.itemIdx || 0) & 0x07) << 1) | ((h.dir ? 1 : 0) << 4);
@@ -2507,6 +2542,7 @@
           const msg = dec.decode(payload.slice(ptr, ptr + msgLen));
           ptr += msgLen;
 
+          let flashOn = false;
           let blackoutOn = false;
           let distractOn = false;
           let mixDurationSec = 9;
@@ -2514,6 +2550,7 @@
 
           if (magic === 0xF5 && ptr + 2 <= payload.length) {
             const flags = payload[ptr++];
+            flashOn = !!(flags & 128);
             blackoutOn = !!(flags & 1);
             distractOn = !!(flags & 2);
             const rawSec = (flags >> 2) & 0x1F;
@@ -2526,7 +2563,9 @@
               const b2 = payload[ptr++];
               const b3 = payload[ptr++];
               const b4 = payload[ptr++];
-              if ((b2 & 1) === 0) {
+              if (b2 === 2 && flashOn) {
+                hazards.push({ tick: tk, kind: 'flash' });
+              } else if ((b2 & 1) === 0) {
                 hazards.push({ tick: tk, kind: 'blackout', durMs: b3 * 10 });
               } else {
                 const rawVal = b4 & 0x7F;
@@ -2559,6 +2598,7 @@
             tracks,
             name,
             msg,
+            flashOn,
             blackoutOn,
             distractOn,
             hazards
@@ -3046,9 +3086,11 @@
         const blackoutBonus = usedBlackout * 200;
 
         const setupPt = base + cupBonus + timerBonus + timeBonus;
-        const guesserWinPt = setupPt + distractBonus + blackoutBonus;
+        const flashBonus = cfg.usedFlash ? FLASH.points : 0;
+        const guesserWinPt = setupPt + distractBonus + blackoutBonus + flashBonus;
         const maxPotentialPt = setupPt
           + (cfg.distractOn ? MAX_DISTRACT_USES * 50 : 0)
+          + (cfg.flashOn ? FLASH.points : 0)
           + (cfg.blackoutOn ? MAX_BLACKOUT_USES * 200 : 0);
         const shufflerWinPt = BASE_ROUND_PT; // 不正解・時間切れ時は混ぜる側に基本100pt
 
@@ -3057,6 +3099,7 @@
         if (timerBonus > 0) parts.push(`回答${timerCode === 2 ? '1.3s' : '2.0s'}+${timerBonus}`);
         if (timeBonus > 0) parts.push(`時間${mixSec}s+${timeBonus}`);
         if (distractBonus > 0) parts.push(`画像×${usedDistract}+${distractBonus}`);
+        if (flashBonus) parts.push(`フラッシュ+${flashBonus}`);
         if (blackoutBonus > 0) parts.push(`暗転+${blackoutBonus}`);
 
         return {
@@ -3155,6 +3198,7 @@
 
         applyServerProfile(row) {
           if (!row || typeof row !== 'object') return;
+          if (rankDialog.open) refreshRanks();
           if (row.user_id) this.profile.userId = String(row.user_id);
           if (row.display_name) this.profile.displayName = String(row.display_name);
           if (row.rating !== undefined) this.profile.rating = Math.max(100, Math.min(4000, Number(row.rating) || ELO_INIT));
@@ -3509,10 +3553,13 @@
         xray: true,
         mirrorOn: false,
 
+        flashOn: false,
         blackoutOn: false, // 初期設定OFF
         distractOn: false, // 初期設定OFF
         blackoutLeft: MAX_BLACKOUT_USES,
         distractLeft: MAX_DISTRACT_USES,
+        usedFlash: false,
+        lightBusyUntil: 0,
         usedBlackoutCount: 0,
         usedDistractCount: 0,
         blackoutCooldownUntil: 0,
@@ -3761,8 +3808,10 @@
           cupCount: arena.cupCount,
           timerCode: arena.timerCode,
           mixDurationSec: arena.mixDurationSec,
+          flashOn: arena.flashOn,
           blackoutOn: arena.blackoutOn,
           distractOn: arena.distractOn,
+          usedFlash: arena.usedFlash,
           usedBlackout: arena.usedBlackoutCount,
           usedDistract: arena.usedDistractCount
         });
@@ -3770,10 +3819,10 @@
         el.arenaStakePtText.textContent = `${pt.guesserWinPt} pt`;
         el.arenaStakeDetailText.textContent = pt.detailText;
 
-        if (arena.phase === 'SETUP' && (arena.blackoutOn || arena.distractOn) && pt.maxPotentialPt > pt.guesserWinPt) {
+        if (arena.phase === 'SETUP' && (arena.blackoutOn || arena.distractOn || arena.flashOn) && pt.maxPotentialPt > pt.guesserWinPt) {
           el.arenaMaxPotentialText.textContent = `⚡妨害全使用で最大 ${pt.maxPotentialPt} pt`;
         } else if (arena.phase === 'MIXING') {
-          const remBonus = (arena.blackoutOn ? arena.blackoutLeft * 200 : 0) + (arena.distractOn ? arena.distractLeft * 50 : 0);
+          const remBonus = (arena.flashOn && !arena.usedFlash ? FLASH.points : 0) + (arena.blackoutOn ? arena.blackoutLeft * 200 : 0) + (arena.distractOn ? arena.distractLeft * 50 : 0);
           el.arenaMaxPotentialText.textContent = remBonus > 0 ? `⚡残り妨害使用で最大 ${pt.guesserWinPt + remBonus} pt` : '';
         } else {
           el.arenaMaxPotentialText.textContent = '';
@@ -3817,11 +3866,15 @@
       }
 
       function updateHazardTriggerButtonsUI() {
-        const showBar = arena.role === 'shuffler' && arena.phase === 'MIXING' && (arena.blackoutOn || arena.distractOn);
+        const showBar = arena.role === 'shuffler' && arena.phase === 'MIXING' && (arena.blackoutOn || arena.distractOn || arena.flashOn);
         el.floorHazardTriggerBar.classList.toggle('hidden', !showBar);
         if (!showBar) return;
 
         const now = performance.now();
+        const flashBtn = document.getElementById('triggerFlashBtn');
+        flashBtn.classList.toggle('hidden', !arena.flashOn);
+        flashBtn.disabled = arena.usedFlash || now < arena.lightBusyUntil;
+        flashBtn.textContent = `フラッシュ 残り${arena.usedFlash ? 0 : 1}回 (+${FLASH.points}pt)`;
         el.triggerBlackoutBtn.classList.toggle('hidden', !arena.blackoutOn);
         el.triggerDistractBtn.classList.toggle('hidden', !arena.distractOn);
 
@@ -3829,7 +3882,7 @@
         el.blackoutRemainBadge.textContent = bRemMs > 0 && arena.blackoutLeft > 0
           ? `${(bRemMs / 1000).toFixed(1)}s`
           : `残り${arena.blackoutLeft}回 (+200pt)`;
-        el.triggerBlackoutBtn.disabled = arena.blackoutLeft <= 0 || bRemMs > 0;
+        el.triggerBlackoutBtn.disabled = arena.blackoutLeft <= 0 || bRemMs > 0 || now < arena.lightBusyUntil;
         el.blackoutCooldownBar.style.width = `${Math.min(100, (bRemMs / BLACKOUT_COOLDOWN_MS) * 100).toFixed(1)}%`;
 
         const dRemMs = Math.max(0, arena.distractCooldownUntil - now);
@@ -3857,7 +3910,8 @@
         el.arenaMixSecPill.textContent = `混ぜ時間: ${arena.mixDurationSec}秒`;
 
         const hzTags = [];
-        if (arena.blackoutOn) hzTags.push('🌑暗転1s');
+        if (arena.flashOn) hzTags.push('フラッシュ（光刺激あり）');
+        if (arena.blackoutOn) hzTags.push('🌑暗転0.5s');
         if (arena.distractOn) hzTags.push('🐱特大画像');
         if (hzTags.length > 0) {
           el.arenaHazardRulePill.textContent = `妨害ON: ${hzTags.join('・')}`;
@@ -3887,6 +3941,7 @@
           b.classList.toggle('active', Number(b.dataset.tcode) === arena.timerCode);
         });
 
+        styleHazardToggleBtn(document.getElementById('arenaFlashToggle'), arena.flashOn, `フラッシュ（光刺激あり/+${FLASH.points}）`);
         styleHazardToggleBtn(el.arenaBlackoutToggle, arena.blackoutOn, '🌑 暗転(1回/+200)');
         styleHazardToggleBtn(el.arenaDistractToggle, arena.distractOn, '🐱 特大画像(2回/+50)');
 
@@ -3945,6 +4000,7 @@
           cupCount: arena.cupCount,
           timerCode: arena.timerCode,
           mixDurationSec: arena.mixDurationSec,
+          flashOn: arena.flashOn,
           blackoutOn: arena.blackoutOn,
           distractOn: arena.distractOn,
           setupRemainMs: remainMs,
@@ -3963,13 +4019,26 @@
         }, 620);
       }
 
-      // ブラックアウト発動：1ラウンド1回のみ・暗転1.0秒間・実使用時+200pt加算
+      function activateShufflerFlash() {
+        const now = performance.now();
+        if (arena.phase !== 'MIXING' || arena.role !== 'shuffler' || !arena.flashOn ||
+            arena.usedFlash || now < arena.lightBusyUntil) return;
+        arena.usedFlash = true;
+        arena.lightBusyUntil = now + FLASH.durationMs;
+        updateHazardTriggerButtonsUI();
+        updateStakeBarUI(true);
+        if (arena.mirrorOn) triggerStageFlash(el.mirrorBlackoutLayer);
+        if (arena.context === 'live') sendLivePacket({ t: 'HAZARD', kind: 'flash' });
+        if (arena.context === 'url_studio') arena.recHazards.push({ tick: arena.recCurrentTick, kind: 'flash' });
+      }
+
       function activateShufflerBlackout() {
         const now = performance.now();
         if (arena.phase !== 'MIXING' || arena.role !== 'shuffler' || !arena.blackoutOn) return;
-        if (arena.blackoutLeft <= 0 || now < arena.blackoutCooldownUntil) return;
+        if (arena.blackoutLeft <= 0 || now < arena.lightBusyUntil || now < arena.blackoutCooldownUntil) return;
 
-        const durMs = BLACKOUT_DURATION_MS; // 1000ms (1.0秒間)
+        const durMs = BLACKOUT_DURATION_MS;
+        arena.lightBusyUntil = now + durMs;
         arena.blackoutLeft--;
         arena.usedBlackoutCount++;
         arena.blackoutCooldownUntil = now + BLACKOUT_COOLDOWN_MS;
@@ -3979,13 +4048,13 @@
         // 混ぜる側本人の操作画面は暗転させず、相手モニターと当てる側画面のみ暗転させる
         SFX.blackout();
         SFX.stakeUp();
-        showFloorToast('🌑 相手画面を1.0秒ブラックアウト！（正解ポイント +200pt）', 'info');
+        showFloorToast('🌑 相手画面を0.5秒ブラックアウト！（正解ポイント +200pt）', 'info');
         scheduleHazardTimeout(() => {
           if (arena.phase === 'MIXING') showFloorToast('', 'info');
         }, durMs);
 
         if (arena.mirrorOn) {
-          triggerStageBlackout(el.mirrorBlackoutLayer, durMs, false);
+          triggerStageBlackout(el.mirrorBlackoutLayer, false);
         }
 
         if (arena.context === 'live') {
@@ -3993,6 +4062,7 @@
             t: 'HAZARD',
             kind: 'blackout',
             durMs,
+            usedFlash: arena.usedFlash,
             usedBlackout: arena.usedBlackoutCount,
             usedDistract: arena.usedDistractCount
           });
@@ -4025,6 +4095,7 @@
             t: 'HAZARD',
             kind: 'distract',
             ...params,
+            usedFlash: arena.usedFlash,
             usedBlackout: arena.usedBlackoutCount,
             usedDistract: arena.usedDistractCount
           });
@@ -4169,6 +4240,8 @@
         arena.phase = 'REVEAL';
         arena.blackoutLeft = MAX_BLACKOUT_USES;
         arena.distractLeft = MAX_DISTRACT_USES;
+        arena.usedFlash = false;
+        arena.lightBusyUntil = 0;
         arena.usedBlackoutCount = 0;
         arena.usedDistractCount = 0;
         arena.blackoutCooldownUntil = 0;
@@ -4191,6 +4264,7 @@
             timerCode: arena.timerCode,
             ballIdx: arena.ballIdx,
             mixDurationSec: arena.mixDurationSec,
+            flashOn: arena.flashOn,
             blackoutOn: arena.blackoutOn,
             distractOn: arena.distractOn,
             startPos: startSnapshot
@@ -4343,8 +4417,11 @@
         arena.ballIdx = challengeObj.ballIdx;
         arena.timerCode = challengeObj.timerCode;
         arena.mixDurationSec = clampMixSec(challengeObj.mixDurationSec);
+        arena.flashOn = !!challengeObj.flashOn;
         arena.blackoutOn = !!challengeObj.blackoutOn;
         arena.distractOn = !!challengeObj.distractOn;
+        arena.usedFlash = false;
+        arena.lightBusyUntil = 0;
         arena.usedBlackoutCount = 0;
         arena.usedDistractCount = 0;
         buildArenaCups(challengeObj.startPos);
@@ -4384,10 +4461,18 @@
             for (const h of pendingHazards) {
               if (!h.fired && tickF >= h.tick) {
                 h.fired = true;
-                if (h.kind === 'blackout') {
+                if (h.kind === 'flash') {
+                  if (!arena.flashOn || arena.usedFlash || now < arena.lightBusyUntil) continue;
+                  arena.usedFlash = true;
+                  arena.lightBusyUntil = now + FLASH.durationMs;
+                  updateStakeBarUI(true);
+                  triggerStageFlash(el.floorBlackoutLayer);
+                } else if (h.kind === 'blackout') {
+                  if (arena.usedBlackoutCount || now < arena.lightBusyUntil) continue;
+                  arena.lightBusyUntil = now + BLACKOUT_DURATION_MS;
                   arena.usedBlackoutCount = Math.min(MAX_BLACKOUT_USES, arena.usedBlackoutCount + 1);
                   updateStakeBarUI(true);
-                  triggerStageBlackout(el.floorBlackoutLayer, h.durMs, true);
+                  triggerStageBlackout(el.floorBlackoutLayer, true);
                 } else {
                   arena.usedDistractCount = Math.min(MAX_DISTRACT_USES, arena.usedDistractCount + 1);
                   updateStakeBarUI(true);
@@ -4538,8 +4623,10 @@
           cupCount: arena.cupCount,
           timerCode: arena.timerCode,
           mixDurationSec: arena.mixDurationSec,
+          flashOn: arena.flashOn,
           blackoutOn: arena.blackoutOn,
           distractOn: arena.distractOn,
+          usedFlash: arena.usedFlash,
           usedBlackout: arena.usedBlackoutCount,
           usedDistract: arena.usedDistractCount
         });
@@ -4565,7 +4652,8 @@
           }
 
           const hzUsedParts = [];
-          if (arena.usedBlackoutCount > 0) hzUsedParts.push(`暗転×${arena.usedBlackoutCount}`);
+          if (arena.usedFlash) hzUsedParts.push('フラッシュ×1');
+        if (arena.usedBlackoutCount > 0) hzUsedParts.push(`暗転×${arena.usedBlackoutCount}`);
           if (arena.usedDistractCount > 0) hzUsedParts.push(`画像×${arena.usedDistractCount}`);
           const timerTxt = arena.timerCode === 2 ? '1.3s' : arena.timerCode === 1 ? '2.0s' : '3.0s';
 
@@ -5898,6 +5986,7 @@
           hand: [Math.round(arena.handPos.x), Math.round(arena.handPos.y), arena.handPos.active ? 1 : 0]
         };
         if (isFinal) {
+          pkt.usedFlash = arena.usedFlash;
           pkt.usedBlackout = arena.usedBlackoutCount;
           pkt.usedDistract = arena.usedDistractCount;
         }
@@ -6124,6 +6213,7 @@
           arena.cupCount = [3, 4, 5].includes(msg.cupCount) ? msg.cupCount : 3;
           arena.timerCode = msg.timerCode;
           arena.mixDurationSec = clampMixSec(msg.mixDurationSec);
+          arena.flashOn = !!msg.flashOn;
           arena.blackoutOn = !!msg.blackoutOn;
           arena.distractOn = !!msg.distractOn;
           // タイマーリセット不正防止：残り時間は短縮方向の同期のみ許可（延長は一切しない）
@@ -6148,8 +6238,11 @@
           arena.timerCode = msg.timerCode;
           arena.ballIdx = msg.ballIdx;
           arena.mixDurationSec = clampMixSec(msg.mixDurationSec);
+          arena.flashOn = !!msg.flashOn;
           arena.blackoutOn = !!msg.blackoutOn;
           arena.distractOn = !!msg.distractOn;
+          arena.usedFlash = false;
+          arena.lightBusyUntil = 0;
           arena.usedBlackoutCount = 0;
           arena.usedDistractCount = 0;
           arena.phase = 'REVEAL';
@@ -6184,10 +6277,16 @@
         }
 
         if (msg.t === 'HAZARD' && arena.role === 'guesser' && arena.phase === 'MIXING') {
-          if (msg.kind === 'blackout' && arena.usedBlackoutCount < MAX_BLACKOUT_USES) {
+          if (msg.kind === 'flash' && arena.flashOn && !arena.usedFlash && performance.now() >= arena.lightBusyUntil) {
+            arena.usedFlash = true;
+            arena.lightBusyUntil = performance.now() + FLASH.durationMs;
+            updateStakeBarUI(true);
+            triggerStageFlash(el.floorBlackoutLayer);
+          } else if (msg.kind === 'blackout' && arena.blackoutOn && performance.now() >= arena.lightBusyUntil && arena.usedBlackoutCount < MAX_BLACKOUT_USES) {
+            arena.lightBusyUntil = performance.now() + BLACKOUT_DURATION_MS;
             arena.usedBlackoutCount++;
             updateStakeBarUI(true);
-            triggerStageBlackout(el.floorBlackoutLayer, BLACKOUT_DURATION_MS, true);
+            triggerStageBlackout(el.floorBlackoutLayer, true);
           } else if (msg.kind === 'distract') {
             arena.usedDistractCount = typeof msg.usedDistract === 'number'
               ? Math.min(MAX_DISTRACT_USES, msg.usedDistract)
@@ -6207,6 +6306,7 @@
         if (msg.t === 'MIX_END' && arena.role === 'guesser') {
           // 回答開始時には必ずブラックアウト・画像妨害を完全解除する
           cleanupAllHazards();
+          if (arena.flashOn && msg.usedFlash === true) arena.usedFlash = true;
           if (typeof msg.usedBlackout === 'number') {
             arena.usedBlackoutCount = Math.max(0, Math.min(MAX_BLACKOUT_USES, msg.usedBlackout));
           }
@@ -6338,6 +6438,7 @@
         arena.timerCode = 0;
         arena.ballIdx = 1;
         arena.mixDurationSec = DEFAULT_MIX_SEC;
+        arena.flashOn = false;
         arena.blackoutOn = false;
         arena.distractOn = false;
 
@@ -6370,6 +6471,8 @@
 
         arena.blackoutLeft = MAX_BLACKOUT_USES;
         arena.distractLeft = MAX_DISTRACT_USES;
+        arena.usedFlash = false;
+        arena.lightBusyUntil = 0;
         arena.usedBlackoutCount = 0;
         arena.usedDistractCount = 0;
         if (arena.ballIdx >= arena.cupCount) arena.ballIdx = 0;
@@ -6440,6 +6543,7 @@
         runId: 0,
         mode: 'standard',
         phase: 'IDLE',
+        flashOn: false,
         blackoutOn: false,
         distractOn: false,
         level: 1,
@@ -6464,7 +6568,8 @@
       function updateBestBadges() {
         el.bestScoreNormalBadge.textContent = `通常ベスト: ${solo.highScoreNormal.toLocaleString()} pt`;
         el.bestScoreHazardBadge.textContent = `妨害ベスト: ${solo.highScoreHazard.toLocaleString()} pt`;
-        styleHazardToggleBtn(el.soloBlackoutToggle, solo.blackoutOn, '🌑 ブラックアウト(1秒)');
+        styleHazardToggleBtn(document.getElementById('soloFlashToggle'), solo.flashOn, `フラッシュ（光刺激あり/+${FLASH.points}）`);
+        styleHazardToggleBtn(el.soloBlackoutToggle, solo.blackoutOn, '🌑 ブラックアウト(0.5秒)');
         styleHazardToggleBtn(el.soloDistractToggle, solo.distractOn, '🐱 特大画像妨害');
       }
       updateBestBadges();
@@ -6526,7 +6631,9 @@
         let scheduledCount = 0;
         const totalMs = cfg.estShuffleMs;
 
-        // ブラックアウト：1ラウンド最大1回・暗転時間1.0秒（回答開始前には確実に解除）
+        cfg.usedFlash = false;
+        let blackoutEnd = 0;
+        // ブラックアウト：1ラウンド最大1回・暗転時間0.5秒（回答開始前には確実に解除）
         if (solo.blackoutOn && totalMs >= 1150) {
           const chance1 = cfg.level === 1 ? 0.68 : 0.90;
           const count = Math.random() < chance1 ? MAX_BLACKOUT_USES : 0;
@@ -6534,13 +6641,24 @@
             const durMs = BLACKOUT_DURATION_MS;
             const latestStart = Math.max(100, totalMs - durMs - 100);
             const fireAt = Math.max(100, Math.min(latestStart, Math.round(totalMs * (0.16 + Math.random() * 0.34))));
+            blackoutEnd = fireAt + durMs;
             scheduledCount++;
             scheduleHazardTimeout(() => {
               if (myRun === solo.runId && solo.phase === 'SHUFFLE') {
-                triggerStageBlackout(el.soloBlackoutLayer, durMs, true);
+                triggerStageBlackout(el.soloBlackoutLayer, true);
               }
             }, fireAt);
           }
+        }
+
+        const flashAt = Math.max(blackoutEnd + 150, Math.round(totalMs * 0.55));
+        if (solo.flashOn && flashAt + FLASH.durationMs < totalMs) {
+          scheduledCount++;
+          scheduleHazardTimeout(() => {
+            if (myRun !== solo.runId || solo.phase !== 'SHUFFLE' || el.soloBlackoutLayer.classList.contains('active')) return;
+            cfg.usedFlash = true;
+            triggerStageFlash(el.soloBlackoutLayer);
+          }, flashAt);
         }
 
         if (solo.distractOn && totalMs >= 900) {
@@ -6648,6 +6766,7 @@
         el.stageCard.classList.toggle('fever-card', fever);
 
         const hz = [];
+        if (solo.flashOn) hz.push('フラッシュ');
         if (solo.blackoutOn) hz.push('🌑');
         if (solo.distractOn) hz.push('🐱');
         el.soloHazardActiveTag.textContent = hz.length ? `妨害${hz.join('')}` : '';
@@ -6813,7 +6932,7 @@
 
           const hazardBonus = (solo.blackoutOn ? 25 : 0) + (solo.distractOn ? 20 : 0);
           const base = 100 + cfg.level * 20 + hazardBonus + Math.round(Math.max(0, (cfg.answerLimitMs - reactionMs) / cfg.answerLimitMs) * 120) + (solo.combo - 1) * 20;
-          const gained = nowF ? base * 2 : base;
+          const gained = (nowF ? base * 2 : base) + (cfg.usedFlash ? FLASH.points : 0);
           solo.score += gained;
           el.feedbackToast.style.backgroundColor = 'var(--success)';
           el.feedbackToast.textContent = nowF ? `🔥 FEVER正解！ +${gained} pt` : `✅ 正解！ +${gained} pt`;
@@ -6924,7 +7043,7 @@
           comment = 'コップ1点を凝視せず、ステージ全体を俯瞰すると急に追いやすくなります！';
         }
 
-        const isHazardCategory = solo.blackoutOn || solo.distractOn;
+        const isHazardCategory = solo.blackoutOn || solo.distractOn || solo.flashOn;
         return {
           rank, title, comment, accent, visualAge,
           avgMs, bestMs, accPct, correct, total,
@@ -7400,6 +7519,8 @@
         arena.context = 'url_studio';
         arena.role = 'shuffler';
         arena.phase = 'SETUP';
+        arena.usedFlash = false;
+        arena.lightBusyUntil = 0;
         arena.usedBlackoutCount = 0;
         arena.usedDistractCount = 0;
         el.vsSplashOverlay.classList.add('hidden');
@@ -7437,7 +7558,8 @@
         }
 
         const hzNotes = [];
-        if (ch.blackoutOn || (ch.hazards && ch.hazards.some(h => h.kind === 'blackout'))) hzNotes.push('🌑ブラックアウト(1秒)');
+        if (ch.flashOn) hzNotes.push('フラッシュ（光刺激あり）');
+        if (ch.blackoutOn || (ch.hazards && ch.hazards.some(h => h.kind === 'blackout'))) hzNotes.push('🌑ブラックアウト(0.5秒)');
         if (ch.distractOn || (ch.hazards && ch.hazards.some(h => h.kind === 'distract'))) hzNotes.push('🐱特大画像妨害');
         if (hzNotes.length > 0) {
           el.introHazardNotice.textContent = `⚠️ 妨害ギミックあり（${hzNotes.join('・')}）`;
@@ -7535,6 +7657,10 @@
         syncLiveSetupToPeer();
       });
 
+      document.getElementById('soloFlashToggle').addEventListener('click', () => {
+        solo.flashOn = !solo.flashOn;
+        updateBestBadges();
+      });
       el.soloBlackoutToggle.addEventListener('click', () => {
         solo.blackoutOn = !solo.blackoutOn;
         updateBestBadges();
@@ -7544,6 +7670,12 @@
         updateBestBadges();
       });
 
+      document.getElementById('arenaFlashToggle').addEventListener('click', () => {
+        if (arena.phase !== 'SETUP') return;
+        arena.flashOn = !arena.flashOn;
+        updateArenaControlsUI();
+        syncLiveSetupToPeer();
+      });
       el.arenaBlackoutToggle.addEventListener('click', () => {
         if (arena.phase !== 'SETUP') return;
         arena.blackoutOn = !arena.blackoutOn;
@@ -7557,6 +7689,7 @@
         syncLiveSetupToPeer();
       });
 
+      document.getElementById('triggerFlashBtn').onclick = activateShufflerFlash;
       el.triggerBlackoutBtn.addEventListener('click', activateShufflerBlackout);
       el.triggerDistractBtn.addEventListener('click', activateShufflerDistract);
 
@@ -7656,6 +7789,8 @@
         clearArenaPhaseTimers();
         cleanupAllHazards();
         arena.phase = 'SETUP';
+        arena.usedFlash = false;
+        arena.lightBusyUntil = 0;
         arena.usedBlackoutCount = 0;
         arena.usedDistractCount = 0;
         showFloorToast('', 'info');
@@ -7675,6 +7810,7 @@
           endPos: arena.recEndPos,
           totalTicks: Math.max(1, arena.recCurrentTick),
           samples: arena.recSamples,
+          flashOn: arena.flashOn,
           blackoutOn: arena.blackoutOn,
           distractOn: arena.distractOn,
           hazards: arena.recHazards,
@@ -7697,6 +7833,7 @@
           endPos: arena.recEndPos,
           totalTicks: Math.max(1, arena.recCurrentTick),
           samples: arena.recSamples,
+          flashOn: arena.flashOn,
           blackoutOn: arena.blackoutOn,
           distractOn: arena.distractOn,
           hazards: arena.recHazards,
@@ -7861,6 +7998,39 @@
         }
       }
 
+      const rankDialog = document.getElementById('rankDialog');
+      const rankSort = document.getElementById('rankSort');
+      let rankRequest = 0;
+      async function refreshRanks() {
+        const request = ++rankRequest;
+        const own = document.getElementById('ownRank');
+        const list = document.getElementById('rankList');
+        list.replaceChildren();
+        own.textContent = '読み込み中…';
+        await rankReady;
+        try {
+          if (!RankedService.sb) throw new Error();
+          const { data, error } = await RankedService.sb.rpc('cv_leaderboard', { p_sort: rankSort.value });
+          if (request !== rankRequest) return;
+          if (error) throw error;
+          const me = data.find(row => row.is_me);
+          own.textContent = me ? 'あなたの順位　' + me.position + '位' :
+            data.length ? 'あなたはまだランク戦績がありません' : '対戦記録はまだありません';
+          for (const row of data.filter(row => row.position <= 100)) {
+            const item = document.createElement('li');
+            const medal = ['🥇','🥈','🥉'][row.position - 1] || '';
+            item.textContent = medal + row.position + '位　' + row.display_name + (row.is_me ? '（あなた）' : '');
+            const stats = document.createElement('small');
+            stats.textContent = `RATE ${row.rating}　${row.wins}勝 ${row.losses}敗 ${row.draws}分　勝率 ${formatWinRate(row.wins,row.losses,row.draws)}　現在 ${row.current_streak}連勝 / 最高 ${row.best_streak}連勝`;
+            item.append(stats);
+            list.append(item);
+          }
+        } catch {
+          if (request === rankRequest) own.textContent = '取得できませんでした。接続を確認して再度開いてください。';
+        }
+      }
+      document.getElementById('openRanks').onclick = () => { rankDialog.showModal(); refreshRanks(); };
+      rankSort.onchange = refreshRanks;
       const rankReady = RankedService.init();
       window.addEventListener('hashchange', checkStartupUrl);
       checkStartupUrl();
