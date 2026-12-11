@@ -294,6 +294,14 @@ returns integer language sql immutable set search_path = pg_catalog as $$
   select greatest(-48,100-a,b-4000,least(48,4000-a,b-100,delta)) from weighted;
 $$;
 
+alter table public.cup_vision_matches
+  add column if not exists grace_a interval not null default interval '15 seconds',
+  add column if not exists grace_b interval not null default interval '15 seconds',
+  add column if not exists reply_due_a timestamptz,
+  add column if not exists reply_due_b timestamptz,
+  add column if not exists recovery_a jsonb,
+  add column if not exists recovery_b jsonb;
+
 create or replace function public.cv_submit_ranked_result(
   p_match_id uuid,
   p_match_secret text,
@@ -401,9 +409,11 @@ begin
   end if;
 
   if p_opponent_disconnected then
-    if (case when v_is_a then v_m.seen_a else v_m.seen_b end) < now()-interval '30 seconds'
-      or (case when v_is_a then v_m.seen_b else v_m.seen_a end) >= now()-interval '30 seconds'
-      or v_m.report_a_score_a is not null or v_m.report_b_score_a is not null then
+    if (case when v_is_a then v_m.seen_a else v_m.seen_b end) < now()-interval '3 seconds'
+      or (v_m.report_a_score_a is not null and v_m.report_b_score_a is not null)
+      or (now() < (case when v_is_a then v_m.seen_b+v_m.grace_b else v_m.seen_a+v_m.grace_a end)+interval '3 seconds'
+        and now() < coalesce(case when v_is_a then v_m.reply_due_b else v_m.reply_due_a end,'infinity'))
+      then
       return jsonb_build_object('settled',false,'reason','unconfirmed');
     end if;
     v_new_status := 'forfeited';
@@ -446,14 +456,21 @@ begin
     return jsonb_build_object('settled',false,'reason','expired');
   end if;
 
-  v_delta_a := public.cv_match_delta(v_m.rating_a_before, v_m.rating_b_before, v_actual_a,
-    case when v_new_status = 'completed' then abs(v_score_a-v_score_b) end);
-  v_delta_b := -v_delta_a;
-  v_after_a := v_m.rating_a_before + v_delta_a;
-  v_after_b := v_m.rating_b_before + v_delta_b;
+  if v_new_status='forfeited' then
+    v_after_a := greatest(100, least(4000, v_m.rating_a_before + case when v_actual_a=1 then 16 else -48 end));
+    v_after_b := greatest(100, least(4000, v_m.rating_b_before + case when v_actual_b=1 then 16 else -48 end));
+    v_delta_a := v_after_a - v_m.rating_a_before;
+    v_delta_b := v_after_b - v_m.rating_b_before;
+  else
+    v_delta_a := public.cv_match_delta(v_m.rating_a_before, v_m.rating_b_before, v_actual_a,
+      abs(v_score_a-v_score_b));
+    v_delta_b := -v_delta_a;
+    v_after_a := v_m.rating_a_before + v_delta_a;
+    v_after_b := v_m.rating_b_before + v_delta_b;
+  end if;
 
   update public.cup_vision_matches
-     set status = v_new_status,
+     set status = v_new_status, recovery_a = null, recovery_b = null,
          rating_a_after = v_after_a,
          rating_b_after = v_after_b,
          delta_a = v_delta_a,
@@ -571,14 +588,13 @@ begin
     return jsonb_build_object('settled',false,'reason','expired');
   end if;
 
-  v_delta_a := public.cv_match_delta(v_m.rating_a_before, v_m.rating_b_before, v_actual_a,
-    null);
-  v_delta_b := -v_delta_a;
-  v_after_a := v_m.rating_a_before + v_delta_a;
-  v_after_b := v_m.rating_b_before + v_delta_b;
+  v_after_a := greatest(100, least(4000, v_m.rating_a_before + case when v_actual_a=1 then 16 else -48 end));
+  v_after_b := greatest(100, least(4000, v_m.rating_b_before + case when v_actual_b=1 then 16 else -48 end));
+  v_delta_a := v_after_a - v_m.rating_a_before;
+  v_delta_b := v_after_b - v_m.rating_b_before;
 
   update public.cup_vision_matches
-     set status = 'forfeited',
+     set status = 'forfeited', recovery_a = null, recovery_b = null,
          rating_a_after = v_after_a,
          rating_b_after = v_after_b,
          delta_a = v_delta_a,
@@ -615,12 +631,61 @@ $$;
 create or replace function public.cv_match_pulse(p_match_id uuid) returns void
 language sql security definer set search_path = pg_catalog as $$
   update public.cup_vision_matches set
-    seen_a=case when player_a=auth.uid() then now() else seen_a end,
-    seen_b=case when player_b=auth.uid() then now() else seen_b end
-    where id=p_match_id and status='active' and auth.uid() in (player_a,player_b)
-    and (case when player_a=auth.uid() then seen_a else seen_b end) >= now()-interval '30 seconds'
+    grace_a=case when player_a=auth.uid() then grace_a-greatest(interval '0',now()-seen_a-interval '3 seconds') else grace_a end,
+    grace_b=case when player_b=auth.uid() then grace_b-greatest(interval '0',now()-seen_b-interval '3 seconds') else grace_b end,
+    seen_a=case when player_a=auth.uid() then greatest(now(),seen_a) else seen_a end,
+    seen_b=case when player_b=auth.uid() then greatest(now(),seen_b) else seen_b end
+  where id=p_match_id and status='active' and auth.uid() in (player_a,player_b)
+    and now() < coalesce(case when player_a=auth.uid() then reply_due_a else reply_due_b end,'infinity')
+    and now() < case when player_a=auth.uid() then seen_a+grace_a else seen_b+grace_b end + interval '3 seconds'
     and created_at > now()-interval '12 minutes';
 $$;
+
+create or replace function public.cv_recovery_exchange(p_match_id uuid, p_match_secret text, p_packet jsonb)
+returns jsonb language plpgsql security definer set search_path = pg_catalog as $$
+declare
+  m public.cup_vision_matches%rowtype;
+  is_a boolean;
+begin
+  if jsonb_typeof(p_packet) is distinct from 'object' or octet_length(p_packet::text)>65536 then
+    raise exception 'invalid_recovery_packet';
+  end if;
+  select * into m from public.cup_vision_matches where id=p_match_id for update;
+  if auth.uid() is null or auth.uid() not in (m.player_a,m.player_b) or m.id is null
+     or m.match_secret is distinct from p_match_secret then raise exception 'unauthorized'; end if;
+  is_a := auth.uid()=m.player_a;
+  if m.status<>'active' then return jsonb_build_object('status',m.status); end if;
+  if now() >= coalesce(case when is_a then m.reply_due_a else m.reply_due_b end,'infinity')
+     or now() >= (case when is_a then m.seen_a+m.grace_a else m.seen_b+m.grace_b end)+interval '3 seconds'
+     then return jsonb_build_object('status','timed_out'); end if;
+  perform public.cv_match_pulse(p_match_id);
+  update public.cup_vision_matches set recovery_a=case when is_a then p_packet else recovery_a end,
+    recovery_b=case when is_a then recovery_b else p_packet end,
+    reply_due_a=case when is_a then null when p_packet->'request'='true'::jsonb then
+      coalesce(reply_due_a,now()+grace_a) else reply_due_a end,
+    reply_due_b=case when not is_a then null when p_packet->'request'='true'::jsonb then
+      coalesce(reply_due_b,now()+grace_b) else reply_due_b end where id=m.id;
+  return jsonb_build_object('status','active','peer',case when is_a then m.recovery_b else m.recovery_a end);
+end;
+$$;
+revoke all on function public.cv_recovery_exchange(uuid,text,jsonb) from public, anon;
+grant execute on function public.cv_recovery_exchange(uuid,text,jsonb) to authenticated;
+
+-- A reachable participant learns about a relay request even on a one-way data channel.
+create or replace function public.cv_link_heartbeat(p_match_id uuid)
+returns text language plpgsql security definer set search_path = pg_catalog as $$
+declare state text;
+begin
+  perform public.cv_match_pulse(p_match_id);
+  select case when status<>'active' then status
+    when (case when player_a=auth.uid() then reply_due_a else reply_due_b end) is not null then 'reply'
+    else 'active' end into state
+    from public.cup_vision_matches where id=p_match_id and auth.uid() in (player_a,player_b);
+  return state;
+end;
+$$;
+revoke all on function public.cv_link_heartbeat(uuid) from public, anon;
+grant execute on function public.cv_link_heartbeat(uuid) to authenticated;
 
 -- 旧版の参加確認のない試合と期限超過分を整理
 update public.cup_vision_matches set status='expired',completed_at=now()
