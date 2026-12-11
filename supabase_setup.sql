@@ -282,6 +282,18 @@ $$;
 -- ----------------------------------------------------------------------------
 -- 7. 試合結果確定 ＆ Eloレート更新 RPC（二重登録防止・相手切断時の不戦勝/敗北処理）
 -- ----------------------------------------------------------------------------
+-- 得点差400ptまで、従来のElo変動の0.75～1.5倍。最大48。
+create or replace function public.cv_match_delta(a integer, b integer, actual numeric, margin integer)
+returns integer language sql immutable set search_path = pg_catalog as $$
+  with base as (select public.cv_calc_elo_delta(a,b,actual) as delta),
+  weighted as (
+    select case when margin is null or actual = 0.5 then delta
+      else sign(delta)::int * greatest(1, round(abs(delta) *
+        (0.75 + 0.75 * least(400, greatest(0, margin)) / 400))::int) end as delta from base
+  )
+  select greatest(-48,100-a,b-4000,least(48,4000-a,b-100,delta)) from weighted;
+$$;
+
 create or replace function public.cv_submit_ranked_result(
   p_match_id uuid,
   p_match_secret text,
@@ -297,6 +309,8 @@ as $$
 declare
   v_uid uuid := auth.uid();
   v_m public.cup_vision_matches%rowtype;
+  v_flash_points constant integer := 100;
+  v_max_guess constant integer := 700 + v_flash_points;
   v_is_a boolean;
   v_score_a integer;
   v_score_b integer;
@@ -364,18 +378,18 @@ begin
     return jsonb_build_object('settled',false,'reason','expired');
   end if;
   if p_my_score is null or p_opp_score is null or p_opponent_disconnected is null
-     or least(p_my_score,p_opp_score)<0 or greatest(p_my_score,p_opp_score)>1600
+     or least(p_my_score,p_opp_score)<0 or greatest(p_my_score,p_opp_score)>2*v_max_guess+200
      or p_my_score%10<>0 or p_opp_score%10<>0 then raise exception 'invalid_score_bounds'; end if;
   if not p_opponent_disconnected and
-     (p_my_score+p_opp_score not between 400 and 2800 or now()-v_m.created_at < interval '6 seconds')
+     (p_my_score+p_opp_score not between 400 and 4*v_max_guess or now()-v_m.created_at < interval '6 seconds')
      then raise exception 'invalid_final_result'; end if;
 
-  -- 各人は当て役2回・混ぜ役2回。当て役は100～700点、混ぜ役は100点。
+  -- 各人は当て役2回・混ぜ役2回。当て役は100～800点、混ぜ役は100点。
   if not p_opponent_disconnected and not exists (
     select 1 from generate_series(0,2) as mine(wins)
     cross join generate_series(0,2) as opponent(wins)
-    where p_my_score - (2-opponent.wins)*100 between mine.wins*100 and mine.wins*700
-      and p_opp_score - (2-mine.wins)*100 between opponent.wins*100 and opponent.wins*700
+    where p_my_score - (2-opponent.wins)*100 between mine.wins*100 and mine.wins*v_max_guess
+      and p_opp_score - (2-mine.wins)*100 between opponent.wins*100 and opponent.wins*v_max_guess
   ) then raise exception 'invalid_final_score'; end if;
 
   if v_is_a then
@@ -432,12 +446,11 @@ begin
     return jsonb_build_object('settled',false,'reason','expired');
   end if;
 
-  v_delta_a := public.cv_calc_elo_delta(v_m.rating_a_before, v_m.rating_b_before, v_actual_a);
-  v_delta_b := public.cv_calc_elo_delta(v_m.rating_b_before, v_m.rating_a_before, v_actual_b);
-  v_after_a := greatest(100, least(4000, v_m.rating_a_before + v_delta_a));
-  v_after_b := greatest(100, least(4000, v_m.rating_b_before + v_delta_b));
-  v_delta_a := v_after_a - v_m.rating_a_before;
-  v_delta_b := v_after_b - v_m.rating_b_before;
+  v_delta_a := public.cv_match_delta(v_m.rating_a_before, v_m.rating_b_before, v_actual_a,
+    case when v_new_status = 'completed' then abs(v_score_a-v_score_b) end);
+  v_delta_b := -v_delta_a;
+  v_after_a := v_m.rating_a_before + v_delta_a;
+  v_after_b := v_m.rating_b_before + v_delta_b;
 
   update public.cup_vision_matches
      set status = v_new_status,
@@ -558,12 +571,11 @@ begin
     return jsonb_build_object('settled',false,'reason','expired');
   end if;
 
-  v_delta_a := public.cv_calc_elo_delta(v_m.rating_a_before, v_m.rating_b_before, v_actual_a);
-  v_delta_b := public.cv_calc_elo_delta(v_m.rating_b_before, v_m.rating_a_before, v_actual_b);
-  v_after_a := greatest(100, least(4000, v_m.rating_a_before + v_delta_a));
-  v_after_b := greatest(100, least(4000, v_m.rating_b_before + v_delta_b));
-  v_delta_a := v_after_a - v_m.rating_a_before;
-  v_delta_b := v_after_b - v_m.rating_b_before;
+  v_delta_a := public.cv_match_delta(v_m.rating_a_before, v_m.rating_b_before, v_actual_a,
+    null);
+  v_delta_b := -v_delta_a;
+  v_after_a := v_m.rating_a_before + v_delta_a;
+  v_after_b := v_m.rating_b_before + v_delta_b;
 
   update public.cup_vision_matches
      set status = 'forfeited',
@@ -627,4 +639,23 @@ revoke all on function public.cv_submit_ranked_result(uuid,text,integer,integer,
 grant execute on function public.cv_submit_ranked_result(uuid,text,integer,integer,boolean) to authenticated;
 revoke all on function public.cv_forfeit_active_match(uuid,text) from public, anon;
 grant execute on function public.cv_forfeit_active_match(uuid,text) to authenticated;
+-- 自分の行だけは100位圏外でも取得可能。非公開列を結果に含めない。
+create or replace function public.cv_leaderboard(p_sort text)
+returns table ("position" bigint, display_name text, rating integer, wins integer, losses integer,
+  draws integer, current_streak integer, best_streak integer, is_me boolean)
+language sql stable security definer set search_path = pg_catalog as $$
+  with ranked as (
+    select row_number() over (order by
+      case p_sort when 'wins' then p.wins when 'streak' then p.best_streak else p.rating end desc,
+      p.rating desc, p.wins desc, p.best_streak desc, p.user_id) as position,
+      p.display_name,p.rating,p.wins,p.losses,p.draws,p.current_streak,p.best_streak,
+      p.user_id = (select auth.uid()) as is_me
+    from public.cup_vision_profiles p where greatest(p.wins,p.losses,p.draws)>0
+  )
+  select * from ranked where position <= 100 or is_me order by position;
+$$;
+revoke all on public.cup_vision_profiles from public, anon, authenticated;
+revoke all on function public.cv_leaderboard(text) from public;
+grant execute on function public.cv_leaderboard(text) to anon, authenticated;
+
 commit;
