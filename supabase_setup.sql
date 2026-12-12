@@ -1152,3 +1152,188 @@ revoke all on function public.cv_daily_start(uuid,date),public.cv_daily_step(uui
 grant execute on function public.cv_daily_start(uuid,date),public.cv_daily_step(uuid,integer,text,integer),
   public.cv_daily_board(date) to authenticated;
 commit;
+
+-- Apply after supabase_daily.sql. One private row per participating user.
+begin;
+create table if not exists public.cv_tower (
+  player uuid primary key references auth.users(id) on delete cascade,
+  run uuid, question bigint not null default 1,
+  stage bigint not null default 1, lives integer not null default 3,
+  streak bigint not null default 0, total_ms bigint not null default 0,
+  plan jsonb, solution integer, ready_at timestamptz, last_result jsonb,
+  best_stage bigint not null default 0, best_lives integer not null default 0,
+  best_ms bigint not null default 0, best_streak bigint not null default 0,
+  unlocked text[] not null default array['DEFAULT'], equipped text not null default 'DEFAULT'
+);
+alter table public.cv_tower enable row level security;
+revoke all on public.cv_tower from public,anon,authenticated;
+create index if not exists cv_tower_ranking on public.cv_tower(best_stage desc,best_lives desc,best_ms);
+
+-- The catalog is independent of the renderer. Only a server result can grant a skin.
+create or replace function public.cv_tower_catalog()
+returns table(skin text, clear_stage integer) language sql immutable set search_path=pg_catalog as $$
+  values ('DEFAULT',0),('CARBON',5),('FROST',10),('GOLD',15),('NEON',20),('PRISM',30)
+$$;
+
+create or replace function public.cv_collection(p_equip text default null)
+returns jsonb language plpgsql security definer set search_path=pg_catalog as $$
+declare
+  u uuid := auth.uid();
+  s public.cv_tower;
+begin
+  if u is null then raise exception 'login_required'; end if;
+  if p_equip is not null then
+    insert into public.cv_tower(player) values(u) on conflict do nothing;
+    update public.cv_tower set equipped=p_equip where player=u and p_equip=any(unlocked);
+    if not found then raise exception 'skin_locked'; end if;
+  end if;
+  select * into s from public.cv_tower where player=u;
+  return jsonb_build_object('equipped',coalesce(s.equipped,'DEFAULT'),
+    'best',coalesce(s.best_stage,0),'record',coalesce(s.best_streak,0),
+    'skins',(select jsonb_agg(jsonb_build_object('id',skin,'goal',clear_stage,
+      'owned',skin=any(coalesce(s.unlocked,array['DEFAULT']))) order by clear_stage)
+      from public.cv_tower_catalog()));
+end;
+$$;
+
+create or replace function public.cv_tower_board()
+returns jsonb language sql stable security definer set search_path=pg_catalog as $$
+  with board as (
+    select rank() over(order by t.best_stage desc,t.best_lives desc,t.best_ms) place,
+      t.player=auth.uid() me, coalesce(p.display_name,'チャレンジャー') as name,
+      t.best_stage stage,t.best_lives lives,t.best_ms ms,t.best_streak streak
+    from public.cv_tower t left join public.cup_vision_profiles p on p.user_id=t.player
+    where t.best_stage>0
+  )
+  select jsonb_build_object('mine',(select place from board where me),
+    'participants',(select count(*) from board),
+    'scores',coalesce((select jsonb_agg(to_jsonb(b) order by place,name)
+      from (select * from board where place<=100 or me) b),'[]'::jsonb))
+$$;
+
+-- start opens question 1. Subsequent opens are read-only retries until graded.
+-- A client supplies only a run key, request sequence and selected slot.
+create or replace function public.cv_tower_play(p_run uuid,p_question bigint,p_action text,p_pick integer default null)
+returns jsonb language plpgsql security definer set search_path=pg_catalog as $$
+declare
+  u uuid := auth.uid();
+  s public.cv_tower;
+  n integer;
+  steps integer;
+  duration integer;
+  boss boolean;
+  origin_slot integer;
+  a integer;
+  b integer;
+  previous_pair integer := -1;
+  kind text;
+  path jsonb := '[]';
+  elapsed bigint;
+  correct boolean;
+  reward text;
+  better boolean;
+begin
+  if u is null or p_run is null or p_question is null then raise exception 'invalid_user_or_run'; end if;
+  if p_action='start' and p_question=1 then
+    insert into public.cv_tower as t(player,run) values(u,p_run)
+    on conflict(player) do update set run=p_run,question=1,stage=1,lives=3,streak=0,total_ms=0,
+      plan=null,solution=null,ready_at=null,last_result=null
+    where t.run is distinct from p_run;
+  end if;
+  select * into s from public.cv_tower where player=u and run=p_run for update;
+  if not found then raise exception 'invalid_run'; end if;
+  if p_action='answer' and p_question=s.question-1 and s.last_result is not null then
+    return s.last_result;
+  end if;
+  if p_question<>s.question or s.lives=0 then raise exception 'invalid_question'; end if;
+  if p_action='answer' then
+    if s.plan is null or p_pick is null or p_pick < -1 or p_pick >= (s.plan->>'count')::int then
+      raise exception 'invalid_pick';
+    end if;
+    elapsed := floor(extract(epoch from clock_timestamp()-s.ready_at)*1000);
+    if elapsed<0 then raise exception 'too_early'; end if;
+    correct := elapsed<=3000 and p_pick=s.solution;
+    if correct then
+      select skin into reward from public.cv_tower_catalog()
+        where clear_stage=s.stage and not (skin=any(s.unlocked));
+      if reward is not null then s.unlocked := array_append(s.unlocked,reward); end if;
+      s.stage := s.stage+1;
+      s.streak := s.streak+1;
+      s.total_ms := s.total_ms+elapsed;
+    else
+      s.lives := s.lives-1;
+      s.streak := 0;
+    end if;
+    -- Compare lives at the instant of reaching the stage, not after game over.
+    better := (s.stage,s.lives,-s.total_ms) > (s.best_stage,s.best_lives,-s.best_ms);
+    if better then
+      s.best_stage := s.stage;
+      s.best_lives := s.lives;
+      s.best_ms := s.total_ms;
+    end if;
+    s.best_streak := greatest(s.best_streak,s.streak);
+    s.last_result := jsonb_build_object('correct',correct,'solution',s.solution,
+      'timeout',elapsed>3000 or p_pick=-1,'stage',s.stage,'lives',s.lives,'reward',reward,
+      'streak',s.streak,'best',s.best_stage,'record',s.best_streak,'ms',s.total_ms);
+    update public.cv_tower set question=s.question+1,stage=s.stage,lives=s.lives,streak=s.streak,
+      total_ms=s.total_ms,plan=null,solution=null,ready_at=null,last_result=s.last_result,
+      best_stage=s.best_stage,best_lives=s.best_lives,best_ms=s.best_ms,best_streak=s.best_streak,
+      unlocked=s.unlocked where player=u;
+    return s.last_result;
+  end if;
+  if p_action is distinct from 'open' and (p_action is distinct from 'start' or p_question<>1) then
+    raise exception 'invalid_action';
+  end if;
+  if s.plan is null then
+    boss := s.stage%5=0;
+    n := case when s.stage<=10 then 3 when s.stage<=20 then 4 else 5 end;
+    steps := least(16,4+s.stage/3+case when boss then 2 else 0 end);
+    duration := 830-least(360,(s.stage-1)*15)-least(75,greatest(0,s.stage-25)*3);
+    origin_slot := floor(random()*n);
+    s.solution := origin_slot;
+    for i in 1..steps loop
+      -- Bosses use a three-cup sweep. Later stages also weave two pairs.
+      if (boss and i in (2,steps)) or (s.stage>=16 and random()<least(.32,s.stage*.008)) then
+        kind := 'rotate';
+        a := floor(random()*(n-2));
+        b := a+2;
+        if random()<.5 then a:=b; b:=a-2; end if;
+        if s.solution=a then s.solution:=b;
+        elsif s.solution between least(a,b) and greatest(a,b) then
+          s.solution:=s.solution+sign(a-b)::integer;
+        end if;
+      elsif s.stage>=16 and (i=4 or random()<least(.3,s.stage*.006)) then
+        kind := 'double';
+        a:=0; b:=1;
+        s.solution := case s.solution when 0 then 1 when 1 then 0
+          when n-2 then n-1 when n-1 then n-2 else s.solution end;
+      else
+        kind := case when s.stage>=6 and (i=3 or (i>3 and random()<.12)) then 'feint' else 'swap' end;
+        a := case when i=1 then origin_slot else floor(random()*n)::integer end;
+        select k into b from generate_series(0,n-1) k
+          where k<>a and abs(k-a)<=2 and least(k,a)*10+greatest(k,a)<>previous_pair
+          order by random() limit 1;
+        if kind='swap' then
+          s.solution := case s.solution when a then b when b then a else s.solution end;
+        end if;
+      end if;
+      previous_pair := least(a,b)*10+greatest(a,b);
+      path := path || jsonb_build_array(jsonb_build_array(a,b,kind='feint',kind));
+    end loop;
+    s.plan := jsonb_build_object('start',origin_slot,'count',n,'moves',path,'duration',duration,
+      'boss',boss,'hazard',case when s.stage>15 then 'blackout' when s.stage>10 then 'image' else '' end,
+      'extraImage',s.stage>20);
+    update public.cv_tower set plan=s.plan,solution=s.solution,
+      ready_at=clock_timestamp()+(1300+steps*duration)*interval '1 millisecond',
+      best_stage=greatest(best_stage,1),best_lives=case when best_stage<=1 then 3 else best_lives end
+      where player=u;
+  end if;
+  return s.plan;
+end;
+$$;
+
+revoke all on function public.cv_tower_catalog(),public.cv_collection(text),public.cv_tower_board(),
+  public.cv_tower_play(uuid,bigint,text,integer) from public,anon,authenticated;
+grant execute on function public.cv_collection(text),public.cv_tower_board(),
+  public.cv_tower_play(uuid,bigint,text,integer) to authenticated;
+commit;

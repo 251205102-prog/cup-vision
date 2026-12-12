@@ -12,7 +12,8 @@ const CupMotion = (() => {
   function path(slots, [a,b,feint,kind], index) {
     const span = Math.abs(a-b);
     const direction = Math.sign(b-a);
-    const sign = (index + a + b) % 2 ? 1 : -1;
+    // Repeated pairs continue around the loop instead of retracing it.
+    const sign = direction * ((a+b)%2 ? 1 : -1);
     const routes = [[a,b,sign]];
     if (kind === 'rotate') {
       // A contiguous row shifts one slot as a group under the returning cup.
@@ -61,7 +62,7 @@ const CupMotion = (() => {
     const first = i-(i-offset)%2;
     if (!plan.moves[first+1]) return plan.duration;
     const weight = ([a,b,f]) => f ? .65 : Math.abs(a-b);
-    const delta = Math.sign(weight(plan.moves[first])-weight(plan.moves[first+1])) || (i%4<2 ? 1 : -1);
+    const delta = Math.sign(weight(plan.moves[first])-weight(plan.moves[first+1])) || (first%4<2 ? 1 : -1);
     const variation = Math.min(plan.duration*.14,Math.max(0,plan.duration-290));
     return plan.duration + Math.round(variation)*delta*(i===first ? 1 : -1);
   }

@@ -25,3 +25,20 @@ test('all slot distances, feints, rotations and paired swaps clear the cup bound
     }
   }
 });
+
+test('daily pacing preserves the finish request and scoring deadlines',()=>{
+  for (let question=1;question<=10;question++) {
+    const count=5+question;
+    const plan={duration:830-53*question,moves:[]};
+    // Equal distances in odd-sized plans previously changed the total.
+    const swap=[0,1,false];
+    plan.moves=Array(count-2).fill(swap);
+    let total=0;
+    for(let i=0;i<count;i++) {
+      if(i===count-4) assert.equal(total,i*plan.duration);
+      if(i===count-2) plan.moves.push([0,4,false],[0,1,true]);
+      total+=motion.duration(plan,i);
+    }
+    assert.equal(total,count*plan.duration);
+  }
+});

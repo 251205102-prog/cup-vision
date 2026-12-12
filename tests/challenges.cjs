@@ -48,7 +48,7 @@ test('daily access, common shuffles, server scoring, retries and rankings', asyn
     insert into cup_vision_profiles select id,'プレイヤー',1290 from auth.users;
   `);
   const migration = source('supabase_daily.sql');
-  assert.ok(source('supabase_setup.sql').endsWith(migration));
+  assert.ok(source('supabase_setup.sql').includes(migration));
   await db.exec(migration);
   await db.exec(migration);
   const players = await query('select id,gen_random_uuid() run from auth.users');
