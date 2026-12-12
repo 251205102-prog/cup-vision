@@ -1,6 +1,28 @@
 # cup-vision
 CUP VISION - Online Cup Tracking Game
 
+## VISION TOWER・コレクションの公開手順
+
+### Supabase
+
+1. 既存環境では、前回の `supabase_daily.sql` まで適用済みであることを確認します。Supabase の SQL Editor で New query を開き、**`supabase_tower.sql` だけを全文実行**します。戦績、対戦履歴、デイリー、チャットの行は変更しません。新規環境に限り、匿名認証を有効にして最新版の `supabase_setup.sql` を使います。
+2. SQL Editor で `select public.cv_tower_board();` を実行し、`participants` と `scores` が返ることを確認します。装備やプレイの操作にはゲームからの認証が必要です。追加の Cron、Realtime、Edge Functions は不要です。
+3. テスト環境で5階をクリアし、コレクションで CARBON を装備して再読み込みします。装備が残ること、ランキングと戦績が別々に集計されることを確認します。
+
+### Netlify
+
+1. SQL 適用後に更新版を公開します。リポジトリのルートを基準に、`netlify.toml` でビルドコマンドを `node build.cjs`、公開ディレクトリを `dist` に指定しています。以前の HTML だけをコピーする独自設定がある場合は、この設定に合わせてください。追加パッケージは不要です。
+2. 手動公開ではルートで `node build.cjs` を実行し、生成した `dist/` を丸ごと配信します。HTML が参照する CSS、JavaScript、WebP を相対パスのままコピーし、ファイル不足時はビルドが失敗します。SQL・テストはビルド対象外です。
+3. デプロイ後はキャッシュを更新し、ブラウザの Network で `vision.css`、`ranks.js`、`cpu.js`、`motion.js`、`skins.js`、`tower.js` と `assets/` 以下の画像7枚が取得できることを確認します。
+
+### 遊び方と記録
+
+- 1階からライフ3つで開始します。1問3秒、5階ごとにボスが登場します。正解で次の階に進み、ミスすると同じ階で新しい問題が出ます。階数に上限はなく、高難度では移動時間、手数、妨害の頻度に制限を設けています。自主退出・再読み込み後の新しい挑戦は1階からです。
+- 全国ランキングは最高到達階、そこに到達した時点の残りライフ、正解した問題の合計回答時間の順です。正解数は到達階から1を引いた値です。全て一致する場合は同順位で、上位100位と自分の順位を表示します。最高連続正解数は別途保存します。タワーはオンラインレートの対象外です。
+- DEFAULT は初期装備です。5・10・15・20・30階をそれぞれクリアすると CARBON・FROST・GOLD・NEON・PRISM を獲得します。スキンは自分の画面にある全コップに共通です。設定の「ランク戦・デイリーは標準スキン」は初期状態でオンです。設定はブラウザに保存し、次のコップ描画時に適用します。
+- Supabase の認証ユーザーごとに進行中の問題、最高記録、所持品と装備を1行に保存します。開始または出題と回答の合計2回の RPC で1問を処理します。問題番号・期限・正誤・解放条件をサーバーで検証します。通信と描画の遅れは回答時間に含まれます。表示用の軌道解析やローカルの表示変更までは防止できません。
+
+
 ## ランキング・得点差レートの適用
 
 既存の Supabase プロジェクトでは、対戦終了後に SQL Editor の New query で `supabase_rank_balance.sql` の全文を実行し、その後に更新版の HTML を配信してください。追加 SQL はひとつのトランザクションで関数と閲覧権限を更新します。既存の試合・戦績の行は変更しません。初めて環境を作る場合は `supabase_setup.sql` に同じ変更が含まれています。
@@ -49,7 +71,7 @@ Dashboard の Cron で `cv-expire-connections` が有効で5秒ごとに成功�
 
 1. 既存の環境では `supabase_chat_grace.sql` まで適用済みであることを確認します。Supabase の SQL Editor で New query を開き、**`supabase_daily.sql` の全文だけ**を実行します。新規環境では匿名ログインを有効にし、最新版の `supabase_setup.sql` を使用します。
 2. 既存の戦績・チャットはそのままで、デイリー用のテーブルと関数を追加します。SQL Editor で `select public.cv_daily_board(null);` を実行し、`today` が日本時間の当日になっていることを確認します。デイリー用の Cron、Realtime、Edge Functions の設定は不要です。
-3. `index.html`、`vision.css`、`ranks.js`、`cpu.js`、`assets/` の5枚の WebP を同じ配信先にまとめます。dist を使う場合も、この相対パスを維持してコピーします。SQL ファイルや tests は配信に含めません。更新後にブラウザでページを再読み込みしてください。
+3. 最新版の配信には冒頭の Netlify 手順を使い、公開後にブラウザでページを再読み込みしてください。
 4. 設定画面で同期を確認し、デイリーで10問終了後に個人順位が表示されること、再挑戦が練習になり順位が変わらないことを確認します。事前の動作確認にはテスト環境を使ってください。本番で開始するとその日のランキング挑戦を消費します。
 
 ### 記録と集計
@@ -67,5 +89,5 @@ Node.js で次のコマンドをリポジトリのルートから実行します
 ```sh
 test_dir=$(mktemp -d)
 npm install --prefix "$test_dir" @electric-sql/pglite@0.6.3
-NODE_PATH="$test_dir/node_modules" node --test tests/challenges.cjs
+NODE_PATH="$test_dir/node_modules" node --test tests/*.cjs
 ```
