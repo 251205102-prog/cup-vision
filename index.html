@@ -1180,6 +1180,7 @@
     <form method="dialog"><button class="btn-ghost">閉じる</button></form>
     <h2 id="settingsTitle">設定</h2>
     <label>ライトモード<input id="lightTheme" type="checkbox"></label>
+    <label>ランク戦・デイリーは標準スキン<input id="standardCups" type="checkbox" checked></label>
     <label>サウンド<input id="sounds" type="checkbox" checked></label>
     <label>光刺激を軽減<input type="checkbox" id="softFlash"></label>
     <p>フラッシュ妨害でステージが一時的に明るくなります。光刺激を軽減すると、白い光を抑えた演出に切り替わります。</p>
@@ -1222,6 +1223,10 @@
           <img src="assets/cpu.webp" alt="">
           <span class="mode-copy"><strong>CPU対戦</strong><small>連勝チャレンジ・練習</small></span><i data-icon="chevron"></i>
         </button>
+        <button id="towerOpen" class="mode tower">
+          <img src="assets/tower.webp" alt="">
+          <span class="mode-copy"><strong>VISION TOWER</strong><small>ライフ3つで何階まで？</small></span><i data-icon="chevron"></i>
+        </button>
         <button id="dailyOpen" class="mode daily">
           <img src="assets/daily.webp" alt="">
           <span class="mode-copy"><strong>デイリー</strong><small>毎日更新の全10問</small></span><i data-icon="chevron"></i>
@@ -1229,6 +1234,10 @@
         <button id="visionOpen" class="mode vision">
           <img src="assets/vision.webp" alt="">
           <span class="mode-copy"><strong>視覚診断</strong><small>動体視力年齢を測定</small></span><i data-icon="chevron"></i>
+        </button>
+        <button id="collectionOpen" class="mode collection">
+          <img src="assets/collection.webp" alt="">
+          <span class="mode-copy"><strong>コレクション</strong><small>スキンを確認・装備</small></span><i data-icon="chevron"></i>
         </button>
       </div>
       <div class="invites">
@@ -1285,6 +1294,32 @@
         </div>
     </section>
 
+    <section id="towerMenu" class="card hidden">
+      <h2 class="mode-title tower">VISION TOWER<img src="assets/tower.webp" alt=""></h2>
+      <p>コップを目で追い、3秒以内にボールを当てよう。ミスするとライフを1つ失い、同じ階の新しい問題に挑戦。5階ごとにボスが出現します。</p>
+      <div id="towerBest" class="metrics"></div>
+      <div id="towerNext" hidden></div>
+      <button id="towerStart" class="btn-primary" disabled>ステージ1から挑戦</button>
+      <small>オンライン接続が必要です。通信時間を含めて採点します。レートは変動しません。退出すると次回は1階からです。</small>
+      <div class="row-between"><h3>全国ランキング</h3><button id="towerRefresh" class="btn-ghost">更新</button></div>
+      <small>到達階、到達時の残りライフ、正解した問題の合計回答時間の順で比較します。</small>
+      <div id="towerPlace" role="status"></div><ol id="towerBoard"></ol>
+    </section>
+    <section id="towerResult" class="card hidden">
+      <h2 class="mode-title tower">VISION TOWER<img src="assets/tower.webp" alt=""></h2>
+      <strong id="towerScore"></strong><p id="towerStats"></p>
+      <a id="towerShare" class="btn-secondary" target="_blank" rel="noopener noreferrer">結果をXでシェア</a>
+      <button id="towerAgain" class="btn-primary">もう一度挑戦</button>
+      <button id="towerRanks" class="btn-secondary">全国ランキングへ</button>
+    </section>
+    <section id="collectionMenu" class="card hidden">
+      <h2 class="mode-title collection">コレクション<img src="assets/collection.webp" alt=""></h2>
+      <div id="skinPreview"></div>
+      <p id="skinInfo" role="status"></p>
+      <button id="equipSkin" class="btn-primary" disabled>装備する</button>
+      <div id="skinGrid"></div>
+      <small>スキンは全てのコップに適用されます。設定でランク戦とデイリーの表示を標準に固定できます。</small>
+    </section>
     <section id="dailyMenu" class="card hidden">
       <h2 class="mode-title daily">デイリーチャレンジ<img src="assets/daily.webp" alt=""></h2>
       <div id="dailySummary" hidden class="subbox">
@@ -1468,6 +1503,7 @@
         </div>
       </div>
 
+      <div id="towerTrack" aria-hidden="true"></div>
       <!-- ★ オンライン対戦専用：全4ラウンド＆合計ポイントボード ★ -->
       <div id="liveMatchScoreboard" class="hud-box hidden" style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px;">
         <div style="display:flex; align-items:center; gap:8px;">
@@ -1569,6 +1605,7 @@
 
         <!-- ★ 2D フリーフロア本体 ★ -->
         <div id="floorStage" class="floor-stage">
+          <div id="towerBanner" role="status" hidden></div>
           <div class="floor-mat"></div>
           <div class="floor-label">CUP VISION</div>
           <div id="floorToast" class="stage-badge hidden"></div>
@@ -1642,6 +1679,8 @@
         </div>
 
         <!-- 操作ボタン列 -->
+        <div id="towerNotice" hidden role="status"></div>
+        <button id="towerRetry" class="btn-secondary" hidden>接続を再試行</button>
         <div class="cta-row">
           <button id="dailyRetry" class="btn-secondary" hidden>もう一度接続</button>
           <button id="floorStartMixBtn" class="btn-primary" type="button">🎬 設定確定してシャッフル開始！</button>
@@ -1971,6 +2010,9 @@
   </div>
 
   <script src="ranks.js"></script>
+  <script src="skins.js"></script>
+  <script src="tower.js"></script>
+  <script src="motion.js"></script>
   <script src="cpu.js"></script>
   <script>
     // ============================================================
@@ -2857,7 +2899,9 @@
         return `https://twitter.com/intent/tweet?${params.toString()}`;
       }
 
-      function createCupSVG(idKey) {
+      function createCupSVG(idKey,skin = tower.finish(idKey.startsWith('solo_'))) {
+        const custom = cupFinish(idKey,skin);
+        if (custom) return custom;
         return `
           <svg viewBox="0 0 96 108" width="100%" height="100%" fill="none" xmlns="http://www.w3.org/2000/svg">
             <defs>
@@ -3130,6 +3174,7 @@
       const ALL_SCREENS = [
         document.getElementById('visionMenu'),
         document.getElementById('dailyMenu'),
+        ...['towerMenu','towerResult','collectionMenu'].map(id=>document.getElementById(id)),
         document.getElementById('cpuMenu'), document.getElementById('cpuResult'),
         el.startScreen,
         el.randomMatchScreen,
@@ -4304,8 +4349,9 @@
       // solution through the animation. Daily answers are evaluated on the server.
       async function playPattern(plan, run) {
         const isCpu = arena.context === 'cpu';
+        const isDaily = arena.context === 'daily';
         arena.cupCount = plan.count;
-        const steps = plan.moves.length + (isCpu ? 0 : 2);
+        const steps = plan.moves.length + (isDaily ? 2 : 0);
         arena.mixDurationSec = Math.round(steps * plan.duration / 1000);
         arena.blackoutOn = plan.hazard === 'blackout';
         arena.distractOn = plan.hazard === 'image' || plan.extraImage;
@@ -4333,17 +4379,21 @@
         el.floorPhaseBadge.textContent = 'シャッフル中';
         const slots = defaultLineupPositions(plan.count);
         let ball = plan.start;
-        const start = gameNow();
-        let ending;
+        let ending, carry = 0;
         for (let i=0; i<steps; i++) {
-          if (!isCpu && i === steps-4) ending = dailyStep('finish').catch(() => null);
-          if (!isCpu && i === steps-2) {
+          if (isDaily && i === steps-4) {
+            ending = dailyStep('finish').catch(async err => {
+              if (err.message !== 'too_early') return null;
+              await wait(50);
+              if (run === arena.runId) return dailyStep('finish').catch(() => null);
+            });
+          }
+          if (isDaily && i === steps-2) {
             const tail = await ending;
             if (run !== arena.runId) return;
             if (!tail) throw Error('daily_unavailable');
             plan.moves.push(...tail);
           }
-          const [a,b,feint] = plan.moves[i];
           if (i === Math.floor(steps/2) && plan.hazard === 'blackout') {
             triggerStageBlackout(el.floorBlackoutLayer);
             arena.usedBlackoutCount++;
@@ -4354,22 +4404,17 @@
             arena.usedDistractCount++;
             if (isCpu) updateStakeBarUI(false);
           }
-          if (isCpu && !feint) {
-            if (ball === a) ball = b;
-            else if (ball === b) ball = a;
-          }
-          const began = start + i * plan.duration;
+          const path = CupMotion.path(slots,plan.moves[i],i);
+          const duration = CupMotion.duration(plan,i);
+          let previous = gameNow(), elapsedMs = carry;
           await new Promise(resolve => {
             function draw(now) {
               if (run !== arena.runId) return resolve();
-              const t = Math.min(1,(now-began)/plan.duration);
-              const progress = feint ? 0.43*Math.sin(Math.PI*t) : (1-Math.cos(Math.PI*t))/2;
-              const offset = (slots[b].x-slots[a].x)*progress;
-              const height = Math.sin(Math.PI*t)*88;
-              arena.cups[a].x = slots[a].x + offset;
-              arena.cups[a].y = slots[a].y - height;
-              arena.cups[b].x = slots[b].x - offset;
-              arena.cups[b].y = slots[b].y + height;
+              // A stalled frame or a delayed final packet must not skip a move.
+              elapsedMs += Math.min(50,now-previous);
+              previous = now;
+              const t = Math.min(1,elapsedMs/duration);
+              path(arena.cups,t);
               applyFloorTransforms(el.floorStage,arena.cups);
               el.floorTimerFill.style.width = (100*(1-(i+t)/steps)) + '%';
               if (t < 1) gameFrame(draw);
@@ -4378,8 +4423,10 @@
             gameFrame(draw);
           });
           if (run !== arena.runId) return;
-          Object.assign(arena.cups[a],slots[a]);
-          Object.assign(arena.cups[b],slots[b]);
+          // Follow the CPU shuffler's physical destination, including multi-cup moves.
+          if (isCpu) ball = slots.findIndex(slot=>Math.abs(slot.x-arena.cups[ball].x)<.5);
+          carry = Math.min(25,elapsedMs-duration);
+          slots.forEach((slot,k) => Object.assign(arena.cups[k],slot));
         }
         cleanupAllHazards();
         applyFloorTransforms(el.floorStage,arena.cups);
@@ -4453,7 +4500,9 @@
       }
 
       function updateArenaControlsUI() {
-        el.arenaStakeBar.classList.toggle('hidden',arena.context === 'daily');
+        el.arenaStakeBar.classList.toggle('hidden',['daily','tower'].includes(arena.context));
+        el.floorArenaScreen.classList.toggle('tower-play',arena.context==='tower');
+        if (arena.context!=='tower') tower.clean();
         byId('dailyRetry').hidden = true;
         const isShuffler = arena.role === 'shuffler';
         const inSetup = isShuffler && arena.phase === 'SETUP';
@@ -4487,6 +4536,8 @@
           el.arenaHeaderTitle.textContent = `${modeLabel} VS ${arena.live.oppName}（${via}）`;
           el.arenaScorePill.classList.remove('hidden');
           el.arenaScorePill.textContent = `R${arena.live.roundIndex}/${TOTAL_MATCH_ROUNDS} | ${arena.live.myPoints} - ${arena.live.oppPoints} pt`;
+        } else if (arena.context === 'tower') {
+          tower.hud();
         } else if (arena.context === 'daily') {
           el.arenaHeaderTitle.textContent = 'デイリー' + (daily.attempt > 1 ? '練習' : '') + '　' + (daily.answered+1) + '/10';
           el.arenaScorePill.textContent = daily.hits + '問正解';
@@ -5183,6 +5234,7 @@
 
       function onFloorGuesserPick(pickedId, isTimeout) {
         if (arena.phase !== 'GUESSING') return;
+        if (arena.context === 'tower') return tower.answer(isTimeout ? -1 : pickedId);
         if (arena.context === 'daily') return dailyAnswer(isTimeout ? -1 : pickedId);
         const limitMs = TIMER_PRESETS_MS[arena.timerCode];
         const reactionMs = isTimeout ? limitMs : Math.round(gameNow() - arena.guessStartTime);
@@ -9419,7 +9471,11 @@
       window.addEventListener('focus',refreshChat);
       setInterval(refreshChat,15000);
 
+      const tower = initTower({ready:()=>rankReady,arena,el,byId,showOnlyScreen,prepareChallengeRound,buildArenaCups,
+        updateArenaControlsUI,playPattern,clearArenaPhaseTimers,makeRandomUuid,createBallSVG,
+        createCupSVG,buildXIntentUrl,gameNow,wait,SFX,chatNode,rpc:chatRpc});
       const rankReady = RankedService.init();
+      rankReady.then(tower.load);
       window.addEventListener('hashchange', checkStartupUrl);
       let starting = false;
       async function startFromLocation() {

@@ -339,3 +339,70 @@ dialog p { margin:12px 0 }
   #vsSplashOverlay { padding:5px; gap:5px }
   #vsSplashOverlay .vs-grid { gap:5px }
 }
+
+/* Tower and collection */
+.tower { --tone:#ff6044 }
+.collection { --tone:#da87ff }
+@media(min-width:761px) {
+  .modes { grid-template-columns:repeat(3,1fr) }
+  .mode:not(.feature) { min-height:171px }
+  .mode:not(.feature) img { left:32%; top:1%; height:63%; width:65% }
+}
+@media(max-width:420px) {
+  #towerOpen strong { font-size:clamp(13px,4vw,16px) }
+  #towerOpen small { font-size:10px }
+}
+#towerMenu,#collectionMenu,#towerResult { gap:12px }
+#towerResult,#towerPlace,#skinInfo { text-align:center }
+#towerScore { font-size:22px; color:var(--accent) }
+#towerBoard { padding:0; margin:0; font-size:14px }
+#towerBoard li { display:grid; align-items:center; grid-template-columns:auto 1fr auto auto auto; gap:9px; padding:12px 6px; border-top:1px solid var(--border); overflow-wrap:anywhere }
+#towerBoard .mine { background:#ff762e18; color:var(--accent) }
+#towerBoard li span:nth-child(4) { color:var(--danger) }
+#towerBoard li span:last-child { font-size:12px }
+.tower-play #arenaRolePill,.tower-play #arenaMixSecPill { display:none }
+.tower-play #arenaHeaderTitle,.tower-play #arenaScorePill { font:800 16px system-ui !important }
+.tower-play #arenaScorePill { background:none; border:none; padding:0; white-space:normal; color:var(--text) }
+.tower-play #arenaHeaderTitle { color:var(--accent); letter-spacing:.06em }
+.tower-play.boss-floor #floorStage { border-color:#ff6847; box-shadow:inset 0 0 42px #ff51142b }
+#towerBanner {
+  position:absolute; left:0; right:0; bottom:3%; text-align:center; z-index:810; pointer-events:none;
+  font:900 italic clamp(20px,5vw,32px) system-ui; letter-spacing:.1em; color:var(--accent);
+}
+#towerBanner.boss-win { color:#fff1b8; background:linear-gradient(90deg,transparent,#9c3309 32% 68%,transparent) }
+#towerBanner.miss { color:var(--danger) }
+#towerNotice { display:flex; justify-content:center; gap:15px; align-items:center; border:1px solid var(--accent); background:#ff762e1c; border-radius:12px; padding:8px }
+#towerNotice svg { width:56px; height:62px }
+#skinPreview { height:142px; display:grid; place-items:center; background:radial-gradient(ellipse at 50% 95%,#ff87303a,transparent 68%),var(--shade); border:1px solid var(--border); border-radius:14px }
+#skinPreview svg { height:125px; width:118px; filter:drop-shadow(0 7px 5px #0004) }
+#skinGrid { display:grid; grid-template-columns:repeat(3,1fr); gap:10px }
+#skinGrid button { display:grid; justify-items:center; gap:4px; padding:12px 2px; background:var(--shade); border:1px solid var(--border); border-radius:12px; font:700 14px system-ui }
+#skinGrid button[aria-pressed=true] { border-color:var(--accent); background:#ff732317 }
+#skinGrid button.owned small { color:var(--accent) }
+#skinGrid svg { width:58px; height:65px }
+#skinGrid small { font-size:12px }
+#skinGrid .locked svg { opacity:.65 }
+@media(max-width:520px) {
+  #skinGrid { gap:6px }
+  #skinGrid button { font-size:12px }
+  #skinGrid small { font-size:10px }
+  #skinGrid svg { width:46px; height:52px }
+  #skinPreview { height:108px }
+  #skinPreview svg { height:96px }
+  #towerBoard li { font-size:12px; gap:5px }
+  #towerOpen .mode-copy { gap:4px }
+}
+@media(prefers-reduced-motion:no-preference) {
+  #towerBanner,#towerNotice { animation:rise .32s ease-out both }
+  #towerBanner.boss-win { animation:rise .5s ease-out both }
+  @keyframes rise { from { opacity:0; transform:translateY(6px) scale(.95) } to { opacity:1; transform:none } }
+}
+#towerNext { display:flex; align-items:center; gap:14px; padding:8px 16px; border-radius:12px; background:linear-gradient(115deg,#ff7c2924,transparent),var(--shade) }
+#towerNext svg { width:48px; height:54px }
+#towerNext span { display:grid; letter-spacing:.05em }
+#towerTrack { display:none }
+.tower-play #towerTrack { display:flex; gap:5px }
+#towerTrack span { flex:1; padding:4px; text-align:center; border-radius:6px; background:var(--surface-soft); font:700 13px system-ui; color:var(--text-muted) }
+#towerTrack .done { color:var(--accent); background:#ff782014 }
+#towerTrack .current { background:#ff792f; color:#241105 }
+#towerTrack .current:last-child { background:#ba3721; color:white }
