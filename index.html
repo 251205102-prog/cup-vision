@@ -1184,7 +1184,7 @@
     <label>デイリーは標準スキン<input id="standardDaily" type="checkbox" checked></label>
     <label>サウンド<input id="sounds" type="checkbox" checked></label>
     <label>光刺激を軽減<input type="checkbox" id="softFlash"></label>
-    <p>フラッシュ妨害でステージが一時的に明るくなります。光刺激を軽減すると、白い光を抑えた演出に切り替わります。</p>
+    <p>フラッシュ妨害でステージが一時的に明るくなります。「光刺激を軽減」で白い光を抑え、VISION TOWERの視野狭窄による明暗差も和らげます。</p>
     <span id="homeSyncBadge" class="pill">レート同期準備中…</span>
   </dialog>
   <dialog id="tiers" aria-labelledby="tierHeading">
@@ -1297,13 +1297,13 @@
 
     <section id="towerMenu" class="card hidden">
       <h2 class="mode-title tower">VISION TOWER<img src="assets/tower.webp" alt=""></h2>
-      <p>コップを目で追い、3秒以内にボールを当てよう。ミスするとライフを1つ失い、同じ階の新しい問題に挑戦。5階ごとにボスが出現します。</p>
+      <p>コップを目で追い、3秒以内にボールを当てよう。ミスするとライフを1つ失い、同じ階の新しい問題に挑戦。5階ごとにボスが出現します。16階からは一時的に視野が狭くなります。</p>
       <div id="towerBest" class="metrics"></div>
       <div id="towerNext" hidden></div>
       <button id="towerStart" class="btn-primary" disabled>ステージ1から挑戦</button>
       <small>オンライン接続が必要です。通信時間を含めて採点します。レートは変動しません。退出すると次回は1階からです。</small>
       <div class="row-between"><h3>全国ランキング</h3><button id="towerRefresh" class="btn-ghost">更新</button></div>
-      <label class="tower-rules">集計ルール<select id="towerRules"><option value="current">現行ルール</option><option value="legacy">旧ルール</option></select></label>
+      <label class="tower-rules">集計ルール<select id="towerRules"><option value="iris">現行・視野狭窄</option><option value="current">前回・完全暗転</option><option value="legacy">初期ルール</option></select></label>
       <small>新しい挑戦は現行ルールで集計します。最高記録と獲得済みスキンは引き継がれます。</small>
       <small>到達階、到達時の残りライフ、正解した問題の合計回答時間の順で比較します。</small>
       <div id="towerPlace" role="status"></div><ol id="towerBoard"></ol>
@@ -2388,7 +2388,7 @@
       function cleanupAllHazards() {
         for (const id of hazardRuntime.timers) clearGameTimeout(id);
         hazardRuntime.timers.clear();
-        document.querySelectorAll('.stage-flash').forEach(node => node.remove());
+        document.querySelectorAll('.stage-flash, .tower-iris').forEach(node => node.remove());
         hazardRuntime.rafTokens.clear();
 
         ['soloBlackoutLayer', 'floorBlackoutLayer', 'mirrorBlackoutLayer'].forEach(id => {
@@ -4147,7 +4147,7 @@
         Object.assign(arena, {
           phase:'READY', role:'guesser', ballIdx:-1, cupCount:3, timerCode:0, mixDurationSec:5,
           usedFlash:false, usedBlackoutCount:0, usedDistractCount:0, lightBusyUntil:0,
-          flashOn:false, blackoutOn:false, distractOn:false
+          flashOn:false, blackoutOn:false, irisOn:false, distractOn:false
         });
         showFloorToast('', 'info');
         for (const box of [el.vsSplashOverlay,el.livePostRoundRow,el.liveDisconnectBox,el.urlBattleResultBox])
@@ -4363,7 +4363,8 @@
         arena.cupCount = plan.count;
         const steps = plan.moves.length + (isDaily ? 2 : 0);
         arena.mixDurationSec = Math.round(steps * plan.duration / 1000);
-        arena.blackoutOn = plan.hazard === 'blackout';
+        arena.irisOn = arena.context === 'tower' && (plan.hazard === 'iris' || plan.hazard === 'blackout');
+        arena.blackoutOn = !arena.irisOn && plan.hazard === 'blackout';
         arena.distractOn = plan.hazard === 'image' || plan.extraImage;
         arena.phase = 'REVEAL';
         buildArenaCups();
@@ -4404,7 +4405,9 @@
             if (!tail) throw Error('daily_unavailable');
             plan.moves.push(...tail);
           }
-          if (i === Math.floor(steps/2) && plan.hazard === 'blackout') {
+          if (i === Math.floor(steps/2) && arena.irisOn) {
+            tower.narrowView(softFlash.checked);
+          } else if (i === Math.floor(steps/2) && plan.hazard === 'blackout') {
             triggerStageBlackout(el.floorBlackoutLayer);
             arena.usedBlackoutCount++;
             if (isCpu) updateStakeBarUI(false);
@@ -4532,6 +4535,7 @@
 
         const hzTags = [];
         if (arena.flashOn) hzTags.push('フラッシュ（光刺激あり）');
+        if (arena.context==='tower' && arena.irisOn) hzTags.push('視野狭窄 0.8秒');
         if (arena.blackoutOn) hzTags.push('🌑暗転0.35s');
         if (arena.distractOn) hzTags.push('🐱特大画像');
         if (hzTags.length > 0) {

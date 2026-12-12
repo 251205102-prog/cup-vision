@@ -414,3 +414,21 @@ dialog p { margin:12px 0 }
   #vsSplashOverlay .finish-label { font-size:10px }
   #vsSplashOverlay #vsRoleNotice { font-size:10px !important }
 }
+
+/* Fixed center and feathered circular aperture, relative to the stage's short side.
+   Soft mode matches the backdrop more closely at the same visibility and timing. */
+.tower-iris {
+  --veil:3,5,10;
+  position:absolute;
+  inset:0;
+  pointer-events:none;
+  z-index:820;
+  opacity:0;
+  transform-origin:50% 50%;
+  background:radial-gradient(circle closest-side at 50% 50%,
+    rgba(var(--veil),.44) 0%, rgba(var(--veil),.48) 40%,
+    rgba(var(--veil),.55) 52%, rgba(var(--veil),.78) 76%,
+    rgba(var(--veil),.86) 88%, rgba(var(--veil),.89) 100%);
+}
+.tower-iris.soft { --veil:23,26,33 }
+[data-theme=light] .tower-iris.soft { --veil:171,176,185 }
