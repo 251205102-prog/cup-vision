@@ -1971,6 +1971,7 @@
   </div>
 
   <script src="ranks.js"></script>
+  <script src="motion.js"></script>
   <script src="cpu.js"></script>
   <script>
     // ============================================================
@@ -4304,8 +4305,9 @@
       // solution through the animation. Daily answers are evaluated on the server.
       async function playPattern(plan, run) {
         const isCpu = arena.context === 'cpu';
+        const isDaily = arena.context === 'daily';
         arena.cupCount = plan.count;
-        const steps = plan.moves.length + (isCpu ? 0 : 2);
+        const steps = plan.moves.length + (isDaily ? 2 : 0);
         arena.mixDurationSec = Math.round(steps * plan.duration / 1000);
         arena.blackoutOn = plan.hazard === 'blackout';
         arena.distractOn = plan.hazard === 'image' || plan.extraImage;
@@ -4333,11 +4335,10 @@
         el.floorPhaseBadge.textContent = 'シャッフル中';
         const slots = defaultLineupPositions(plan.count);
         let ball = plan.start;
-        const start = gameNow();
         let ending;
         for (let i=0; i<steps; i++) {
-          if (!isCpu && i === steps-4) ending = dailyStep('finish').catch(() => null);
-          if (!isCpu && i === steps-2) {
+          if (isDaily && i === steps-4) ending = dailyStep('finish').catch(() => null);
+          if (isDaily && i === steps-2) {
             const tail = await ending;
             if (run !== arena.runId) return;
             if (!tail) throw Error('daily_unavailable');
@@ -4358,18 +4359,17 @@
             if (ball === a) ball = b;
             else if (ball === b) ball = a;
           }
-          const began = start + i * plan.duration;
+          const path = CupMotion.path(slots,plan.moves[i],i);
+          const duration = CupMotion.duration(plan,i);
+          let previous = gameNow(), elapsedMs = 0;
           await new Promise(resolve => {
             function draw(now) {
               if (run !== arena.runId) return resolve();
-              const t = Math.min(1,(now-began)/plan.duration);
-              const progress = feint ? 0.43*Math.sin(Math.PI*t) : (1-Math.cos(Math.PI*t))/2;
-              const offset = (slots[b].x-slots[a].x)*progress;
-              const height = Math.sin(Math.PI*t)*88;
-              arena.cups[a].x = slots[a].x + offset;
-              arena.cups[a].y = slots[a].y - height;
-              arena.cups[b].x = slots[b].x - offset;
-              arena.cups[b].y = slots[b].y + height;
+              // A stalled frame or a delayed final packet must not skip a move.
+              elapsedMs += Math.min(50,now-previous);
+              previous = now;
+              const t = Math.min(1,elapsedMs/duration);
+              path(arena.cups,t);
               applyFloorTransforms(el.floorStage,arena.cups);
               el.floorTimerFill.style.width = (100*(1-(i+t)/steps)) + '%';
               if (t < 1) gameFrame(draw);
@@ -4378,8 +4378,7 @@
             gameFrame(draw);
           });
           if (run !== arena.runId) return;
-          Object.assign(arena.cups[a],slots[a]);
-          Object.assign(arena.cups[b],slots[b]);
+          slots.forEach((slot,k) => Object.assign(arena.cups[k],slot));
         }
         cleanupAllHazards();
         applyFloorTransforms(el.floorStage,arena.cups);
@@ -4390,7 +4389,7 @@
         arena.phase = 'GUESSING';
         updateArenaControlsUI();
         el.floorPhaseBadge.textContent = 'ボールの入ったコップをタッチ！';
-        const elapsed = isCpu ? 0 : Math.max(0,gameNow()-plan.answerAt);
+        const elapsed = isDaily ? Math.max(0,gameNow()-plan.answerAt) : 0;
         runFloorGuessCountdown(TIMER_PRESETS_MS[arena.timerCode],run,true,elapsed);
       }
 

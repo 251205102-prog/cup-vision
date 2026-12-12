@@ -43,8 +43,11 @@ const CupCPU = (() => {
     const moves = [];
     const start = Math.floor(Math.random() * count);
     for (let i = 0; i < steps; i++) {
-      const a = i === 0 ? start : Math.floor(Math.random() * count);
-      const b = (a + 1 + Math.floor(Math.random() * (count-1))) % count;
+      const prev = moves[i-1];
+      const a = i === 0 ? start : Math.floor(Math.random()*count);
+      const options = [a-1,a+1,a-2,a+2].filter(k => k>=0 && k<count &&
+        !(prev && prev.includes(a) && prev.includes(k)));
+      const b = options[Math.floor(Math.random()*options.length)];
       const feint = i > 0 && Math.random() < Math.min(0.32, (level-1)*0.045);
       moves.push([a,b,feint]);
     }
