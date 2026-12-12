@@ -1064,9 +1064,23 @@
       border: 1px solid rgba(255, 255, 255, 0.07);
       font-size: 12px;
     }
+    .social-nav {display:flex;gap:.5rem;flex-wrap:wrap}
+    .social-nav button, #chatDialog button,#historyDialog button {padding:.45em .85em;border:1px solid var(--border);background:var(--surface);border-radius:.65rem;font-weight:700}
+    #chatDialog,#historyDialog {width:min(92vw,32rem);max-height:82vh;border:1px solid var(--border);border-radius:16px;padding:1rem}
+    #historyRows,#messages {padding:0;list-style:none}
+    #historyRows li,#messages li {border:1px solid var(--border);border-radius:10px;margin:.55rem 0;padding:.65rem;overflow-wrap:anywhere}
+    #historyRows li {border-left:5px solid #777}
+    #historyRows .WIN {border-left-color:#128046} #historyRows .LOSE {border-left-color:#bb352c}
+    #historyRows small,#messages small {display:block;color:var(--text-muted)}
+    .positive {color:#087239}.negative {color:#ad2727}
+    #compose {display:flex;gap:.4rem} #messageText {flex:1;min-width:0}
   </style>
 </head>
 <body>
+        <dialog id="chatDialog"><form method="dialog"><button>閉じる</button></form><h2>チャット</h2>
+        <select id="chatPeer" aria-label="対戦相手"></select><button id="blockPeer">ブロック</button>
+        <p id="chatStatus" role="status"></p><button id="olderChat">以前のメッセージ</button><ol id="messages"></ol>
+        <form id="compose"><input id="messageText" maxlength="200" required aria-label="メッセージ"><button>送信</button></form></dialog>
   <dialog id="recoveryDialog" aria-labelledby="recoveryTitle">
     <p id="recoveryRules" hidden>通信が切れると試合を一時停止します。再接続の猶予は1試合で合計15秒。残り時間内に戻れば再開できます。猶予切れ・途中退出は敗北となり、退出側はレート−48・現在の連勝は0、不戦勝側は＋16です（レート上下限を除く）。</p><p id="recoveryCause"></p>
     <h2 id="recoveryTitle">対戦を一時停止中</h2>
@@ -1122,13 +1136,13 @@
           </div>
         </div>
 
-        <form id="nameForm"><label>プレイヤー名 <input id="profileName" maxlength="12" required></label> <button class="btn-ghost">保存</button> <span id="nameStatus" role="status"></span></form>
-        <button id="historyButton" class="btn-secondary">対戦履歴</button>
+        <button id="resumeButton" class="btn-primary" hidden>対戦に復帰する</button>
+        <nav class="social-nav"><button id="openRanks">ランキング</button><button id="historyButton">対戦履歴</button><button id="chatOpen">チャット</button></nav>
+
         <dialog id="historyDialog" aria-labelledby="historyTitle" style="max-width:92vw;max-height:80vh">
           <form method="dialog"><button>閉じる</button></form><h2 id="historyTitle">ランク戦の対戦履歴</h2>
-          <ol id="historyRows"></ol><p id="historyStatus" role="status"></p><button id="historyMore">過去の対戦を見る</button>
+          <p id="recentRate"></p><label>表示 <select id="historyFilter"><option value="">全試合</option><option>WIN</option><option>LOSE</option></select></label><ol id="historyRows"></ol><p id="historyStatus" role="status"></p><button id="historyMore">過去の対戦を見る</button>
         </dialog>
-        <button id="openRanks" type="button" class="btn-secondary">🏆 ランキング</button>
         <dialog id="rankDialog" aria-labelledby="rankHeading">
           <form method="dialog"><button class="btn-ghost" autofocus>閉じる</button></form>
           <h2 id="rankHeading">ランキング</h2>
@@ -1845,6 +1859,7 @@
       <div class="cta-row" style="position:relative; z-index:2;">
         <button id="matchRematchBtn" class="btn-gold" type="button">🔄 この相手と再戦する</button>
         <button id="matchFindNewBtn" class="btn-primary" type="button">🌐 新しい相手とマッチング</button>
+        <button id="resultChat" class="btn-dark-glass" hidden>相手とチャット</button>
         <button id="matchHomeBtn" class="btn-dark-glass" type="button" style="flex:0.6;">🏠 タイトルへ戻る</button>
       </div>
     </section>
@@ -3313,7 +3328,7 @@
           applyStreakBadge(el.mmMyStreakBadge, p.currentStreak, false);
           if (el.mmMyStatsText) el.mmMyStatsText.textContent = `${p.wins}勝 ${p.losses}敗${drawTxt}（勝率 ${wr}） / 最高 ${p.bestStreak}連勝`;
 
-          for (const input of [el.mmNameInput,el.liveNameInput,document.getElementById('profileName')]) {
+          for (const input of [el.mmNameInput,el.liveNameInput]) {
             if (document.activeElement !== input) input.value = p.displayName;
           }
         },
@@ -3391,10 +3406,17 @@
           }
         },
 
-        async updateDisplayName(newName) {
+        updateDisplayName(newName) {
+          // A slow response for an older edit must never replace a later nickname.
+          this.nameWrite=(this.nameWrite||Promise.resolve()).catch(()=>false).then(()=>this.persistDisplayName(newName));
+          return this.nameWrite;
+        },
+        async persistDisplayName(newName) {
           const clean = (newName || '').trim().slice(0, 12);
           if (!clean) return false;
-          if (clean === this.profile.displayName) return true;
+          if (clean === this.profile.displayName && !rankStorage.getItem('cv_pending_name')) return true;
+          rankStorage.setItem('cv_pending_name',clean);
+          rankStorage.setItem('cv_name',clean);
           if (this.backend === 'supabase') {
             const {data,error} = await this.sb.rpc('cv_ensure_profile',{p_name:clean});
             if (error || !data) return false;
@@ -4319,7 +4341,7 @@
             roundIndex: arena.live.roundIndex,
             cupCount: arena.cupCount,
             timerCode: arena.timerCode,
-            ballIdx: arena.ballIdx,
+            revealPosition: startSnapshot[arena.ballIdx],
             mixDurationSec: arena.mixDurationSec,
             flashOn: arena.flashOn,
             blackoutOn: arena.blackoutOn,
@@ -4659,7 +4681,10 @@
         const reactionMs = isTimeout ? limitMs : Math.round(gameNow() - arena.guessStartTime);
 
         if (arena.context === 'live') {
+          arena.phase='ANSWER_SENT';
+          clearArenaPhaseTimers();
           sendLivePacket({ t: 'GUESS', pickedId, isTimeout, reactionMs });
+          return;
         }
         revealFloorBattleOutcome(pickedId, isTimeout, reactionMs);
       }
@@ -4873,7 +4898,7 @@
       async function showMatchResultScreen({ forfeitWin = false, selfLost = false } = {}) {
         clearArenaPhaseTimers();
         cleanupAllHazards();
-        sessionStorage.removeItem(checkpointKey);
+        sessionStorage.removeItem(checkpointKey); localStorage.removeItem(persistentKey());
         arena.live.matchFinished = true;
         arena.phase = 'MATCH_OVER';
 
@@ -5037,6 +5062,10 @@
         el.matchRematchBtn.disabled = !arena.live.connected || arena.live.transport === 'relay' || link.relay;
         el.matchRematchBtn.textContent = el.matchRematchBtn.disabled ? '再戦には新しくマッチングしてください' : '🔄 この相手と再戦する';
 
+        if(!arena.live.isRandomMatch && !forfeitWin && !selfLost && arena.live.opponentId && RankedService.sb) {
+          await RankedService.sb.rpc('cv_friend_finish',{g:arena.live.matchId,p:arena.live.opponentId});
+        }
+        document.getElementById('resultChat').hidden=!arena.live.opponentId || !RankedService.sb;
         showOnlyScreen(el.matchResultScreen);
         if (outcome === 'victory') {
           setTimeout(startVictoryConfetti, 40);
@@ -6115,9 +6144,10 @@
           if (peer.frame) receivePacket(peer.frame, arena.live.transport);
         } catch {} finally { state.exchanging = false; }
       }
-      const checkpointKey = 'cv_ranked_checkpoint_v1';
+      const checkpointKey = 'cv_ranked_checkpoint_v2';
+      const persistentKey=()=>checkpointKey+'_'+RankedService.profile.userId;
       const roundFields = ['phase','role','cupCount','ballIdx','timerCode','mixDurationSec','flashOn','blackoutOn','distractOn','usedFlash','usedBlackoutCount','usedDistractCount','blackoutLeft','distractLeft'];
-      const matchFields = ['matchId','matchSecret','myName','oppName','isHost','firstShufflerIsHost','shufflerIsHost','roundIndex','myPoints','oppPoints','myWins','oppWins','roundHistory','roomCode','isRandomMatch','supabaseRated'];
+      const matchFields = ['matchId','matchSecret','myName','oppName','isHost','firstShufflerIsHost','shufflerIsHost','roundIndex','myPoints','oppPoints','myWins','oppWins','roundHistory','opponentId','roomCode','isRandomMatch','supabaseRated'];
       const pickFields = (obj,keys) => Object.fromEntries(keys.map(k=>[k,obj[k]]));
       function checkpoint() {
         if (!arena.live.connected || !arena.live.matchId || arena.live.matchFinished || !arena.cups.length) return;
@@ -6133,7 +6163,9 @@
           budget:link.budget-(pausedAt===null?0:Date.now()-link.started),
           wire:pickFields(link,['sent','received','probe','peerProbe','frame']),pending:[...link.pending],applied:link.applied || 0
         };
-        try { sessionStorage.setItem(checkpointKey,JSON.stringify(saved)); } catch {}
+        if (arena.role==='guesser') delete saved.round.ballIdx;
+        if (arena.live.leaving) return;
+        try { const value=JSON.stringify(saved); localStorage.setItem(persistentKey(),value); sessionStorage.setItem(checkpointKey,value); } catch {}
       }
       async function restoreMatch() {
         let s;
@@ -6142,8 +6174,9 @@
         const {data,error}=s.live.supabaseRated ? await RankedService.sb.rpc('cv_my_match_state',{p_id:s.live.matchId,p_secret:s.live.matchSecret}) : {data:'active'};
         const budget=s.budget-(Date.now()-s.savedAt);
         if(error) return false;
-        if(data!=='active' || budget<=0) { sessionStorage.removeItem(checkpointKey); return false; }
+        if(data!=='active' || budget<=0) { sessionStorage.removeItem(checkpointKey); localStorage.removeItem(persistentKey()); return false; }
         Object.assign(arena,s.round,{context:'live'});
+        if(arena.role==='guesser') arena.ballIdx=-1;
         Object.assign(arena.live,s.live,{connected:true,matchFinished:false,transport:s.transport});
         link=Object.assign(newLink(),s.wire,{received:s.applied,applied:s.applied,pending:new Map(s.pending),relay:s.live.supabaseRated,peerId:s.remotePeer,budget});
         if (s.transport==='bc') {
@@ -6182,6 +6215,8 @@
             const run=arena.runId;
             gameTimeout(()=>{if(run===arena.runId && arena.phase==='REVEAL')resumeMix()},s.reveal);
           } else resumeMix();
+        } else if (arena.phase==='ANSWER_SENT') {
+          el.floorPhaseBadge.textContent='回答を確認中';
         } else if (arena.phase==='RESULT') {
           if(arena.live.isHost) arena.live.nextRoundTimerId=gameTimeout(()=>{
             const next=arena.live.roundIndex+1;
@@ -6194,7 +6229,7 @@
           startLiveSetupCountdown(arena.runId,remaining);
         }
         updateArenaControlsUI();
-        el.floorPhaseBadge.textContent='R'+arena.live.roundIndex+'/'+TOTAL_MATCH_ROUNDS+'　'+({SETUP:'設定中',REVEAL:'位置を確認中',MIXING:'シャッフル中',GUESSING:'回答中',RESULT:'ラウンド終了'})[arena.phase];
+        el.floorPhaseBadge.textContent='R'+arena.live.roundIndex+'/'+TOTAL_MATCH_ROUNDS+'　'+({SETUP:'設定中',REVEAL:'位置を確認中',MIXING:'シャッフル中',GUESSING:'回答中',ANSWER_SENT:'回答の確認中',RESULT:'ラウンド終了'})[arena.phase];
         startLiveMatchHeartbeat();
         tickLink();
         return true;
@@ -6318,7 +6353,7 @@
         closeLiveConnections(false);
         arena.live.matchId = null;
         await rankReady;
-        if (!opts.isRandomMatch && el.liveNameInput.value.trim() !== RankedService.profile.displayName) await RankedService.updateDisplayName(el.liveNameInput.value);
+        if (!opts.isRandomMatch && el.liveNameInput.value.trim() && !await RankedService.updateDisplayName(el.liveNameInput.value)) { alert('名前を同期できませんでした。もう一度お試しください。'); return; }
         arena.live.roomCode = code;
         arena.live.isHost = asHost;
         arena.live.isRandomMatch = !!opts.isRandomMatch;
@@ -6584,7 +6619,7 @@
 
           arena.cupCount = [3, 4, 5].includes(msg.cupCount) ? msg.cupCount : 3;
           arena.timerCode = msg.timerCode;
-          arena.ballIdx = msg.ballIdx;
+          arena.ballIdx = -1;
           arena.mixDurationSec = clampMixSec(msg.mixDurationSec);
           arena.flashOn = !!msg.flashOn;
           arena.blackoutOn = !!msg.blackoutOn;
@@ -6608,7 +6643,7 @@
           el.floorTimerFill.style.width = '100%';
           el.floorTimerFill.style.backgroundColor = 'var(--accent)';
           SFX.open();
-          arena.cups.forEach(c => { c.el.classList.add('lifted'); if (c.hasBall) c.ballEl.classList.add('visible'); });
+          arena.cups.forEach(c => { c.el.classList.add('lifted'); if (msg.startPos[c.id]?.[0]===msg.revealPosition?.[0] && msg.startPos[c.id]?.[1]===msg.revealPosition?.[1]) { c.ballEl.innerHTML=createBallSVG("live_ball_"+arena.runId); c.ballEl.classList.add('visible'); } });
           await wait(1050);
           if (myRun !== arena.runId) return;
 
@@ -6616,7 +6651,7 @@
           arena.cups.forEach(c => c.el.classList.remove('lifted'));
           await wait(240);
           if (myRun !== arena.runId) return;
-          arena.cups.forEach(c => c.ballEl.classList.remove('visible'));
+          arena.cups.forEach(c => { c.ballEl.classList.remove('visible'); c.ballEl.replaceChildren(); });
 
           arena.phase = 'MIXING';
           arena.mixStartTime = gameNow();
@@ -6679,7 +6714,11 @@
         }
 
         if (msg.t === 'GUESS' && arena.role === 'shuffler' && arena.phase === 'GUESSING') {
+          sendLivePacket({t:'ANSWER_RESULT',pickedId:msg.pickedId,isTimeout:msg.isTimeout,reactionMs:msg.reactionMs,answer:arena.ballIdx});
           revealFloorBattleOutcome(msg.pickedId, msg.isTimeout, msg.reactionMs);
+        } else if (msg.t==='ANSWER_RESULT' && arena.role==='guesser' && arena.phase==='ANSWER_SENT') {
+          for(const cup of arena.cups) {cup.hasBall=cup.id===msg.answer;if(cup.hasBall) cup.ballEl.innerHTML=createBallSVG("live_ball_"+arena.runId);}
+          revealFloorBattleOutcome(msg.pickedId,msg.isTimeout,msg.reactionMs);
         }
       }
 
@@ -6771,6 +6810,7 @@
         link = newLink();
         link.peerId = arena.live.conn?.peer;
         arena.live.firstShufflerIsHost = !!firstShufflerIsHost;
+        arena.live.leaving=false;
         arena.live.roundIndex = 1;
         arena.live.myPoints = 0;
         arena.live.oppPoints = 0;
@@ -6784,6 +6824,7 @@
         arena.live.matchSecret = matchSecret;
         arena.live.supabaseRated = !!supabaseRated;
         if (oppProfile) arena.live.oppProfile = oppProfile;
+        arena.live.opponentId=oppProfile?.userId;
 
         // 新試合開始時は標準設定にリセット
         arena.cupCount = 3;
@@ -6827,7 +6868,7 @@
         arena.lightBusyUntil = 0;
         arena.usedBlackoutCount = 0;
         arena.usedDistractCount = 0;
-        if (arena.ballIdx >= arena.cupCount) arena.ballIdx = 0;
+        if (arena.ballIdx < 0 || arena.ballIdx >= arena.cupCount) arena.ballIdx = 0;
 
         el.arenaStatusDot.style.backgroundColor = 'var(--success)';
         showFloorToast('', 'info');
@@ -6837,6 +6878,7 @@
 
         showOnlyScreen(el.floorArenaScreen);
 
+        if(chat.open)chat.close();
         if (showVsIntro) {
           arena.phase = 'VS_INTRO';
           buildArenaCups();
@@ -7935,6 +7977,8 @@
         if (inActiveRanked) {
           const ok = window.confirm('ランクマッチ対戦中です。途中退出すると敗北扱いとなりレート・連勝記録が変動します。退出しますか？');
           if (!ok) return;
+          arena.live.leaving=true;
+          sessionStorage.removeItem(checkpointKey); localStorage.removeItem(persistentKey());
           sendLivePacket({ t: 'PEER_LEFT' });
           await RankedService.settleRankedMatch({
             matchId: arena.live.matchId,
@@ -7948,7 +7992,7 @@
           });
         }
 
-        sessionStorage.removeItem(checkpointKey);
+        sessionStorage.removeItem(checkpointKey); localStorage.removeItem(persistentKey());
         solo.runId++;
         arena.runId++;
         clearArenaPhaseTimers();
@@ -8096,7 +8140,7 @@
         btn.addEventListener('click', () => {
           if (arena.phase !== 'SETUP') return;
           arena.cupCount = Number(btn.dataset.cups);
-          if (arena.ballIdx >= arena.cupCount) arena.ballIdx = 0;
+          if (arena.ballIdx < 0 || arena.ballIdx >= arena.cupCount) arena.ballIdx = 0;
           buildArenaCups();
           updateArenaControlsUI();
           syncLiveSetupToPeer();
@@ -8385,13 +8429,17 @@
       }
       document.getElementById('openRanks').onclick = () => { rankDialog.showModal(); refreshRanks(); };
       rankSort.onchange = refreshRanks;
-      document.getElementById('nameForm').onsubmit = async event => {
-        event.preventDefault();
-        const name = document.getElementById('profileName').value;
-        await rankReady;
-        const saved = await RankedService.updateDisplayName(name);
-        document.getElementById('nameStatus').textContent = saved ? '保存しました' : '保存できませんでした';
-      };
+      for (const input of [el.mmNameInput,el.liveNameInput]) {
+        input.addEventListener('input',()=>{
+          const name=input.value.trim();
+          if(name){rankStorage.setItem('cv_name',name);rankStorage.setItem('cv_pending_name',name);}
+        });
+        input.addEventListener('change',async()=>{
+          const name=input.value.trim();
+          await rankReady;
+          if(name) await RankedService.updateDisplayName(name);
+        });
+      }
       const historyDialog = document.getElementById('historyDialog');
       const historyRows = document.getElementById('historyRows');
       const historyMore = document.getElementById('historyMore');
@@ -8403,13 +8451,23 @@
         status.textContent = '読み込み中…';
         try {
           await rankReady;
-          const {data,error} = await RankedService.sb.rpc('cv_my_history',{p_offset:historyRows.children.length});
+          const {data,error} = await RankedService.sb.rpc('cv_history_filtered',{p_offset:historyRows.children.length,p_result:document.getElementById('historyFilter').value});
           if (request !== historyRequest) return;
           if (error) throw error;
+          if(historyRows.children.length===0 && !document.getElementById('historyFilter').value){
+            const recent=data.slice(0,10);
+            document.getElementById('recentRate').textContent=recent.length?'直近'+recent.length+'試合の勝率 '+Math.round(100*recent.filter(r=>r.outcome==='WIN').length/recent.length)+'%':'';
+          }
           for (const row of data.slice(0,20)) {
             const li = document.createElement('li');
             const score = row.my_score == null ? '得点記録なし' : row.my_score+' 対 '+row.their_score;
-            li.textContent = new Date(row.played_at).toLocaleString('ja-JP')+'　対 '+row.opponent+'　'+row.outcome+'（'+row.finish+'）　'+score+'　RATE '+row.before_rating+' → '+row.after_rating+'（'+(row.delta>0?'+':'')+row.delta+'）';
+            li.className=row.outcome;
+            const heading=document.createElement('strong'),meta=document.createElement('small'),rate=document.createElement('b');
+            heading.textContent=row.outcome+'　対 '+row.opponent;
+            meta.textContent=new Date(row.played_at).toLocaleString('ja-JP')+' ・ '+row.finish;
+            rate.className=row.delta>0?'positive':row.delta<0?'negative':'';
+            rate.textContent='　RATE '+row.before_rating+' → '+row.after_rating+' ('+(row.delta>0?'+':'')+row.delta+')';
+            li.append(heading,meta,score,rate);
             historyRows.append(li);
           }
           status.textContent = historyRows.children.length ? '' : '確定したランク戦はまだありません。';
@@ -8418,13 +8476,84 @@
           if (request === historyRequest) status.textContent = '履歴を取得できませんでした。接続後に再度お試しください。';
         } finally { if (request === historyRequest) historyMore.disabled = false; }
       }
+      document.getElementById('historyFilter').onchange=()=>{historyRows.replaceChildren();loadHistory();};
       historyMore.onclick = loadHistory;
       document.getElementById('historyButton').onclick = () => {
         historyRows.replaceChildren();
         historyMore.hidden = false;
+        document.getElementById('historyFilter').value='';
         historyDialog.showModal();
         loadHistory();
       };
+
+      const chatEl=id=>document.getElementById(id);
+      const chat=chatEl('chatDialog'),peerSelect=chatEl('chatPeer'),messages=chatEl('messages');
+      let contacts=[],channel=null,loadVersion=0,firstMessage=null;
+      async function chatRpc(name,args={}) {
+        const {data,error}=await RankedService.sb.rpc(name,args);
+        if(error) throw Error(error.message);
+        return data;
+      }
+      async function chatAction(action) {
+        try {await action();}
+        catch(e){chatEl('chatStatus').textContent=String(e.message).includes('rate_limit')?'連続送信は3秒空けてください。':'通信または利用条件を確認してください。';}
+      }
+      async function showMessages(older=false) {
+        const p=peerSelect.value, contact=contacts.find(c=>c.peer===p),version=++loadVersion;
+        if(!older) {messages.replaceChildren(); firstMessage=null;}
+        chatEl('compose').hidden=!contact?.available;
+        chatEl('blockPeer').hidden=!contact;
+        chatEl('blockPeer').textContent=contact?.blocked?'ブロック解除':'ブロック';
+        chatEl('olderChat').hidden=true;
+        if(!contact?.available){chatEl('chatStatus').textContent=contact?'この相手とは現在チャットできません。':'チャットできる対戦相手はまだいません。';return;}
+        const rows=await chatRpc('cv_chat_read',{p,before_id:older?firstMessage:null});
+        if(version!==loadVersion || !chat.open)return;
+        chatEl('chatStatus').textContent=rows.length?'':'メッセージはまだありません。';
+        const fragment=document.createDocumentFragment();
+        for(const m of rows.slice(0,50).reverse()){
+          const li=document.createElement('li'),time=document.createElement('small');
+          time.textContent=(m.sender===p?contact.name:'あなた')+'　'+new Date(m.sent).toLocaleString('ja-JP');
+          li.append(time,m.body);
+          if(m.sender===p){const report=document.createElement('button');report.textContent='通報';report.onclick=()=>chatAction(async()=>{if(confirm('このメッセージを通報しますか？')){await chatRpc('cv_chat_report',{mid:m.id});report.disabled=true;report.textContent='通報済み';}});li.append(report);}
+          fragment.append(li);
+        }
+        messages.prepend(fragment);
+        firstMessage=rows[Math.min(49,rows.length-1)]?.id;
+        chatEl('olderChat').hidden=rows.length<=50;
+        if(rows.length)await chatRpc('cv_chat_seen',{p,through_id:rows[0].id});
+        if(version===loadVersion && peerSelect.selectedOptions[0])peerSelect.selectedOptions[0].textContent=contact.name;
+      }
+      async function refreshChat(preferred) {
+        contacts=await chatRpc('cv_contacts');
+        peerSelect.replaceChildren(...contacts.map(c=>new Option(c.name+(c.unread?'（未読 '+c.unread+'）':''),c.peer)));
+        if(contacts.some(c=>c.peer===preferred))peerSelect.value=preferred;
+        else if(preferred){peerSelect.selectedIndex=-1;}
+        await showMessages();
+      }
+      async function openChat(peer) {
+        if(arena.context==='live' && arena.live.connected && !arena.live.matchFinished)return;
+        chat.showModal(); messages.replaceChildren();chatEl('chatStatus').textContent='読み込み中…';
+        await rankReady;
+        if(!RankedService.sb){chatEl('chatStatus').textContent='オンラインでご利用ください。';return;}
+        if(!chat.open)return;
+        channel=RankedService.sb.channel('cv-chat-'+makeRandomUuid()).on('postgres_changes',
+          {event:'INSERT',schema:'public',table:'cv_chat_messages',filter:'recipient=eq.'+RankedService.profile.userId},
+          ()=>chatAction(()=>refreshChat(peerSelect.value))).subscribe(status=>{
+            if(status==='SUBSCRIBED' && chat.open)chatAction(()=>refreshChat(peerSelect.value||peer));
+          });
+        await refreshChat(peer);
+      }
+      chat.onclose=()=>{loadVersion++;if(channel)RankedService.sb.removeChannel(channel);channel=null;};
+      chatEl('chatOpen').onclick=()=>chatAction(()=>openChat());
+      peerSelect.onchange=()=>chatAction(()=>showMessages());
+      chatEl('olderChat').onclick=()=>chatAction(()=>showMessages(true));
+      chatEl('blockPeer').onclick=()=>chatAction(async()=>{const p=peerSelect.value,c=contacts.find(c=>c.peer===p);
+        await chatRpc('cv_chat_block',{p,on_off:!c.blocked});await refreshChat(p);});
+      chatEl('compose').onsubmit=e=>{e.preventDefault();chatAction(async()=>{
+        const field=chatEl('messageText'),p=peerSelect.value;
+        await chatRpc('cv_chat_send',{p,msg:field.value});field.value='';await showMessages();
+      });};
+      chatEl('resultChat').onclick=()=>chatAction(()=>openChat(arena.live.opponentId));
 
       const rankReady = RankedService.init();
       window.addEventListener('hashchange', checkStartupUrl);
@@ -8436,13 +8565,18 @@
           await rankReady;
           if (sessionStorage.getItem(checkpointKey) && RankedService.backend !== 'supabase' && navigator.onLine)
             await RankedService.init();
+          if (!sessionStorage.getItem(checkpointKey)) {
+            const saved=JSON.parse(localStorage.getItem(persistentKey())||'null');
+            if(!saved || Date.now()-saved.savedAt>=saved.budget)checkStartupUrl();
+            return;
+          }
           if (!await restoreMatch()) {
             const saved=JSON.parse(sessionStorage.getItem(checkpointKey)||'null');
             if (saved && Date.now()-saved.savedAt<saved.budget) {
               el.homeSyncBadge.textContent='対戦への復帰を確認中…';
               setTimeout(startFromLocation,800);
             } else {
-              sessionStorage.removeItem(checkpointKey);
+              sessionStorage.removeItem(checkpointKey); localStorage.removeItem(persistentKey());
               if (!saved) checkStartupUrl();
             }
           }
@@ -8451,6 +8585,14 @@
       window.addEventListener('online', () => {
         if (sessionStorage.getItem(checkpointKey) && !arena.live.connected) startFromLocation();
       });
+      const resumeButton=document.getElementById('resumeButton');
+      function offerResume(){
+        const saved=JSON.parse(localStorage.getItem(persistentKey())||'null');
+        resumeButton.hidden=!saved || arena.live.connected || Date.now()-saved.savedAt<700 || Date.now()-saved.savedAt>=saved.budget || saved.owner!==RankedService.profile.userId;
+      }
+      resumeButton.onclick=()=>{const value=localStorage.getItem(persistentKey());if(value){sessionStorage.setItem(checkpointKey,value);startFromLocation();}};
+      rankReady.then(offerResume);
+      setInterval(offerResume,1000);
       startFromLocation();
     })();
   </script>
