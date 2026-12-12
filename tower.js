@@ -2,8 +2,12 @@ function initTower({ready,arena,el,byId,showOnlyScreen,prepareChallengeRound,bui
   updateArenaControlsUI,playPattern,clearArenaPhaseTimers,makeRandomUuid,createBallSVG,
   createCupSVG,buildXIntentUrl,gameNow,wait,SFX,chatNode,rpc}) {
   const fair = byId('standardCups');
-  fair.checked = localStorage.getItem('cv_standard_cups') !== 'false';
-  fair.onchange = () => localStorage.setItem('cv_standard_cups',String(fair.checked));
+  const dailyStandard = byId('standardDaily');
+  const previous = localStorage.getItem('cv_standard_cups');
+  fair.checked = (localStorage.getItem('cv_standard_online') ?? previous) === 'true';
+  dailyStandard.checked = (localStorage.getItem('cv_standard_daily') ?? previous) !== 'false';
+  dailyStandard.onchange = () => localStorage.setItem('cv_standard_daily',String(dailyStandard.checked));
+  fair.onchange = () => localStorage.setItem('cv_standard_online',String(fair.checked));
   const equip = byId('equipSkin');
   const grid = byId('skinGrid');
   const info = byId('skinInfo');
@@ -14,8 +18,12 @@ function initTower({ready,arena,el,byId,showOnlyScreen,prepareChallengeRound,bui
   let collection, state, loading;
 
   function finish(solo) {
-    const competitive = arena.context==='daily' || (arena.context==='live' && arena.live.isRandomMatch);
-    if (!solo && fair.checked && competitive) return 'DEFAULT';
+    if (!solo && arena.context==='daily' && dailyStandard.checked) return 'DEFAULT';
+    if (!solo && arena.context==='live') {
+      if (fair.checked) return 'DEFAULT';
+      const key = arena.role==='shuffler' ? 'mine' : 'peer';
+      return arena.live.finishes?.[key] || 'DEFAULT';
+    }
     return collection?.equipped || 'DEFAULT';
   }
 
@@ -81,8 +89,8 @@ function initTower({ready,arena,el,byId,showOnlyScreen,prepareChallengeRound,bui
 
   async function menu() {
     showOnlyScreen(byId('towerMenu'));
-    const list=byId('towerBoard'), place=byId('towerPlace');
-    list.replaceChildren();
+    const place=byId('towerPlace');
+    byId('towerBoard').replaceChildren();
     const next=byId('towerNext');
     next.hidden=true;
     start.disabled=true;
@@ -102,9 +110,21 @@ function initTower({ready,arena,el,byId,showOnlyScreen,prepareChallengeRound,bui
       next.hidden=false;
     }
     start.disabled=false;
-    byId('towerBest').textContent='最高到達 '+data.best+'階　最高 '+data.record+'連続正解';
+    byId('towerBest').textContent='通算最高 '+data.best+'階　最高 '+data.record+'連続正解';
+    loadBoard();
+  }
+
+  let boardVersion=0;
+  const rules=byId('towerRules');
+  rules.onchange=loadBoard;
+  async function loadBoard() {
+    const version=++boardVersion;
+    const list=byId('towerBoard'), place=byId('towerPlace');
+    list.replaceChildren();
+    place.textContent='ランキングを取得中…';
     try {
-      const board = await rpc('cv_tower_board');
+      const board = await rpc(rules.value==='legacy' ? 'cv_tower_board' : 'cv_tower_current_board');
+      if (version!==boardVersion) return;
       place.textContent='参加 '+board.participants+'人　あなたの順位 '+(board.mine ? board.mine+'位' : '—');
       list.replaceChildren();
       for(const row of board.scores) {
@@ -115,7 +135,7 @@ function initTower({ready,arena,el,byId,showOnlyScreen,prepareChallengeRound,bui
         list.append(li);
       }
     } catch {
-      place.textContent='ランキングを取得できませんでした。';
+      if(version===boardVersion) place.textContent='ランキングを取得できませんでした。';
     }
   }
 
@@ -224,6 +244,7 @@ function initTower({ready,arena,el,byId,showOnlyScreen,prepareChallengeRound,bui
     state={id:makeRandomUuid(),question:1,stage:1,lives:3,streak:0,best:Math.max(1,collection.best)};
     question();
   };
-  byId('towerOpen').onclick=byId('towerRefresh').onclick=byId('towerRanks').onclick=menu;
+  byId('towerRefresh').onclick=menu;
+  byId('towerOpen').onclick=byId('towerRanks').onclick=()=>{rules.value='current';menu();};
   return {finish,load,answer,clean,hud};
 }

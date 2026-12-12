@@ -406,3 +406,11 @@ dialog p { margin:12px 0 }
 #towerTrack .done { color:var(--accent); background:#ff782014 }
 #towerTrack .current { background:#ff792f; color:#241105 }
 #towerTrack .current:last-child { background:#ba3721; color:white }
+.tower-rules { display:flex; align-items:center; justify-content:space-between; gap:8px }
+.finish-label { font:700 11px/1.4 system-ui; color:#ffb780; letter-spacing:.04em }
+#peerFinish { color:var(--accent); font-size:12px }
+@media(max-width:540px) {
+  #vsSplashOverlay .vs-Fighter-card { gap:1px; padding:2px 4px }
+  #vsSplashOverlay .finish-label { font-size:10px }
+  #vsSplashOverlay #vsRoleNotice { font-size:10px !important }
+}
