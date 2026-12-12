@@ -11,10 +11,13 @@ test('tower server progression, replay protection, ranking and collection',async
   await db.exec(`create role anon;create role authenticated;create schema auth;
     create table auth.users(id uuid primary key);
     create function auth.uid() returns uuid language sql as $$select current_setting('test.uid',true)::uuid$$;
+    create table cup_vision_matches(id uuid,player_a uuid,player_b uuid);
+    create table cv_friend_presence(game uuid,player uuid);
     create table cup_vision_profiles(user_id uuid primary key,display_name text,rating integer);
     insert into auth.users select gen_random_uuid() from generate_series(1,2);
     insert into cup_vision_profiles select id,'テスト',1300 from auth.users;`);
-  const sql=fs.readFileSync('supabase_tower.sql','utf8');
+  await db.exec(fs.readFileSync('supabase_tower.sql','utf8'));
+  const sql=fs.readFileSync('supabase_balance_skins.sql','utf8');
   assert.ok(fs.readFileSync('supabase_setup.sql','utf8').endsWith(sql));
   await db.exec(sql);
   const [a,b] = await query('select id,gen_random_uuid() run from auth.users');
@@ -22,7 +25,7 @@ test('tower server progression, replay protection, ranking and collection',async
   const play = async (q,action,pick=null,run=a.run)=>
     (await query('select cv_tower_play($1,$2,$3,$4) r',[run,q,action,pick]))[0].r;
   const equip = async (skin=null)=>(await query('select cv_collection($1) r',[skin]))[0].r;
-  const board = async ()=>(await query('select cv_tower_board() r'))[0].r;
+  const board = async ()=>(await query('select cv_tower_current_board() r'))[0].r;
   async function advance(ms=150) {
     await db.exec('reset role');
     await query("update cv_tower set ready_at=clock_timestamp()-$1*interval '1 millisecond' where player=$2",[ms,a.id]);
@@ -45,8 +48,18 @@ test('tower server progression, replay protection, ranking and collection',async
     const p=await play(q,'open');
     assert.equal(p.solution,undefined);
     assert.equal(p.boss,q%5===0);
-    assert.equal(p.count,q<=10?3:q<=20?4:5);
-    if(p.boss) assert.ok(p.moves.some(m=>m[3]==='rotate'));
+    assert.equal(p.count,q<8?3:q<16?4:5);
+    const count=kind=>p.moves.filter(m=>m[3]===kind).length;
+    if(q<=3) {
+      assert.equal(p.duration,830-(q-1)*15);
+      assert.equal(p.moves.length,4+Math.floor(q/3));
+      assert.equal(count('swap'),p.moves.length);
+    } else {
+      assert.ok(count('rotate')>=1 && count('feint')>=1);
+      assert.ok(p.duration>=385 && p.duration<=700);
+      if(q>=10) assert.ok(count('double')>=2 && count('feint')>=2 && p.moves.length>=12);
+      if(p.boss) assert.ok(count('rotate')>=2 && p.moves.length>=10);
+    }
     const slots=Array.from({length:p.count},(_,k)=>({x:100*k,y:268}));
     let slot=p.start;
     let ms=0;
@@ -90,7 +103,7 @@ test('tower server progression, replay protection, ranking and collection',async
   // Only the test owner can seed exact ties.
   for (const [lives,extra,rank] of [[2,-100,2],[3,100,2],[3,0,1]]) {
     await db.exec('reset role');
-    await query('update cv_tower set best_stage=41,best_lives=$1,best_ms=(select best_ms from cv_tower where player=$2)+$3 where player=$4',[lives,a.id,extra,b.id]);
+    await query('update cv_tower set season_stage=41,season_lives=$1,season_ms=(select season_ms from cv_tower where player=$2)+$3 where player=$4',[lives,a.id,extra,b.id]);
     await login(b);
     assert.equal((await board()).mine,rank);
     assert.equal((await board()).scores[0].player,undefined);
