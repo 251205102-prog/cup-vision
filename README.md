@@ -27,3 +27,11 @@ CUP VISION - Online Cup Tracking Game
 前回の再接続 SQL まで導入済みの環境では、進行中の試合が終了してから Supabase SQL Editor で `supabase_ranked_sessions.sql` 全文を実行します。新規環境は `supabase_setup.sql` を使用します。SQL は Supabase Cron（pg_cron）の有効化と、切断判定ジョブの登録を同じトランザクションで行います。実行には拡張機能とジョブを作成できる権限が必要です。
 
 Dashboard の Cron で `cv-expire-connections` が有効で5秒ごとに成功していることを確認し、更新版 HTML を配信して両端末を再読み込みしてください。両者の期限が切れた場合は戦績を加算しません。履歴は現在の相手名を表示し、得点が保存されていない過去の試合は「得点記録なし」と表示します。
+
+## タブを閉じた後の復帰・チャット・履歴フィルター
+
+前回のランク戦履歴SQLまで適用済みのプロジェクトは、Supabase SQL Editorで `supabase_social.sql` を全文実行し、更新版HTMLを配信します。新規構築には `supabase_setup.sql` を使用します。両端末で再読み込みしてください。既存の戦績やメッセージの初期化は不要です。
+
+復帰用の状態は同じブラウザのストレージにユーザー別に保存します。ランク戦はSupabaseのログインIDと進行中の試合を確認してから復帰します。ブラウザのデータを削除した場合は復帰できません。
+
+チャットはお互いの直近3人に含まれる相手が対象です。ランク戦は確定済みの試合、フレンド戦は導入後に双方が完了を記録できた試合から集計します。送信間隔は3秒です。チャットを開いている間だけSupabase Realtimeの購読を使用し、購読に必要な `supabase_realtime` publication への追加はSQLに含まれます。管理者は `cv_chat_reports` のメッセージIDから通報内容を確認できます。
