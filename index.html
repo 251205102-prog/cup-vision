@@ -1066,23 +1066,95 @@
     }
     .social-nav {display:flex;gap:.5rem;flex-wrap:wrap}
     .social-nav button, #chatDialog button,#historyDialog button {padding:.45em .85em;border:1px solid var(--border);background:var(--surface);border-radius:.65rem;font-weight:700}
-    #chatDialog,#historyDialog {width:min(92vw,32rem);max-height:82vh;border:1px solid var(--border);border-radius:16px;padding:1rem}
+    #historyDialog {width:min(92vw,32rem);max-height:82vh;border:1px solid var(--border);border-radius:16px;padding:1rem}
     #historyRows,#messages {padding:0;list-style:none}
-    #historyRows li,#messages li {border:1px solid var(--border);border-radius:10px;margin:.55rem 0;padding:.65rem;overflow-wrap:anywhere}
+    #historyRows li {border:1px solid var(--border);border-radius:10px;margin:.55rem 0;padding:.65rem;overflow-wrap:anywhere}
     #historyRows li {border-left:5px solid #777}
     #historyRows .WIN {border-left-color:#128046} #historyRows .LOSE {border-left-color:#bb352c}
     #historyRows small,#messages small {display:block;color:var(--text-muted)}
     .positive {color:#087239}.negative {color:#ad2727}
-    #compose {display:flex;gap:.4rem} #messageText {flex:1;min-width:0}
+    #chatOpen { position:relative }
+    .unread {
+      display:inline-flex; justify-content:center; align-items:center; min-width:21px; height:21px;
+      padding:0 5px; border-radius:99px; color:white; background:#d62138; font:bold 12px/1 system-ui;
+    }
+    #chatUnread { position:absolute; top:-8px; right:-7px; box-shadow:0 0 0 2px var(--bg) }
+    #chatUnread[hidden], #chatDialog [hidden] { display:none !important }
+    #chatDialog {
+      position:fixed; inset:auto 0; margin:auto; padding:0; overflow:hidden;
+      border:1px solid var(--border); border-radius:18px;
+      width:min(94vw,30rem); max-width:none; max-height:none; height:min(42rem,88dvh);
+      top:calc(var(--chat-top,0px) + (var(--chat-height,100dvh) - min(42rem,88dvh)) / 2);
+      color:var(--text); background:var(--bg); box-shadow:0 20px 65px #20140942;
+    }
+    #chatDialog[open] { display:flex; flex-direction:column }
+    #chatDialog::backdrop { background:#1c19177a }
+    body:has(#chatDialog[open]) { overflow:hidden }
+    #chatDialog button { color:inherit; min-height:42px }
+    #chatHeader, #compose {
+      flex:none; display:flex; gap:8px; align-items:center; background:var(--surface); padding:10px 12px;
+    }
+    #chatHeader { border-bottom:1px solid var(--border) }
+    #chatHeading { flex:1; font-size:17px; margin:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+    #chatHeader button { border:none; font-size:15px; padding:0 10px }
+    #chatHeader #chatBack { font-size:26px; width:42px }
+    #chatOptions { position:absolute; top:56px; right:12px; border-radius:12px; background:white; padding:5px; box-shadow:0 5px 24px #20140929; z-index:2 }
+    #chatOptions button { display:block; width:100%; border:0; text-align:left }
+    #chatOptions #reportPeer { color:var(--danger) }
+    #chatList, #chatScroll { overflow-y:auto; overscroll-behavior:contain; flex:1; min-height:0; padding:12px }
+    #chatList button { display:flex; width:100%; align-items:center; gap:12px; text-align:left; margin-bottom:8px; padding:14px 12px }
+    .chat-avatar { display:grid; place-items:center; flex:none; width:42px; height:42px; border-radius:50%; font-size:18px; background:#ffedd5; color:var(--accent-hover) }
+    .chat-summary { flex:1; min-width:0; font-size:15px }
+    .chat-summary strong,.chat-summary small { display:block; text-overflow:ellipsis; white-space:nowrap; overflow:hidden }
+    .chat-summary small { font-size:13px; color:var(--text-muted); font-weight:400; margin-top:4px }
+    .chat-meta { display:flex; flex-direction:column; align-items:end; gap:6px; color:var(--text-muted); font-size:11px }
+    #chatStatus:not(:empty) { margin:0; padding:10px; font-size:13px; text-align:center; background:#fff7ed }
+    #chatStatus:empty { display:none }
+    #chatScroll { overflow-anchor:none }
+    #messages { margin:0; display:grid; gap:15px }
+    #messages li { display:flex; align-items:flex-end; gap:6px; min-width:0 }
+    #messages li.mine { flex-direction:row-reverse }
+    .bubble { padding:10px 13px; font-size:15px; border-radius:4px 17px 17px; background:white; max-width:76%; white-space:pre-wrap; overflow-wrap:anywhere; box-shadow:0 1px 3px #20140912 }
+    .mine .bubble { background:var(--accent-hover); color:white; border-radius:17px 4px 17px 17px }
+    #messages small { font-size:11px; white-space:pre-line; flex:none; text-align:right }
+    #messages button.bubble { font-weight:400; text-align:left; border-color:var(--accent); background:#fff7ed }
+    #chatDialog #olderChat, #chatDialog #newMessages { display:block; margin:0 auto 12px; font-size:13px; color:var(--accent-hover); border-radius:24px }
+    #chatDialog #newMessages { position:absolute; bottom:calc(62px + env(safe-area-inset-bottom)); align-self:center; box-shadow:var(--shadow) }
+    #compose { border-top:1px solid var(--border); padding-bottom:calc(10px + env(safe-area-inset-bottom)) }
+    #messageText { flex:1; min-width:0; border:1px solid var(--border); border-radius:22px; background:var(--bg); padding:10px 14px; font:inherit; font-size:16px }
+    #compose button { background:var(--accent-hover); color:white; border:0; border-radius:22px }
+    @media(max-width:540px), (max-height:560px) {
+      #chatDialog { top:var(--chat-top,0px); height:min(100dvh,var(--chat-height,100dvh)); width:100%; border:0; border-radius:0 }
+    }
   </style>
 </head>
 <body>
-        <dialog id="chatDialog"><form method="dialog"><button>閉じる</button></form><h2>チャット</h2>
-        <select id="chatPeer" aria-label="対戦相手"></select><button id="blockPeer">ブロック</button>
-        <p id="chatStatus" role="status"></p><button id="olderChat">以前のメッセージ</button><ol id="messages"></ol>
-        <form id="compose"><input id="messageText" maxlength="200" required aria-label="メッセージ"><button>送信</button></form></dialog>
+  <dialog id="chatDialog" aria-labelledby="chatHeading">
+    <div id="chatHeader">
+      <button id="chatBack" hidden aria-label="トーク一覧へ">‹</button>
+      <h2 id="chatHeading">トーク一覧</h2>
+      <button id="chatMenu" hidden aria-label="トークのメニュー" aria-expanded="false" aria-controls="chatOptions">•••</button>
+      <button id="chatClose" autofocus>閉じる</button>
+    </div>
+    <div id="chatOptions" hidden>
+      <button id="blockPeer">ブロック</button>
+      <button id="reportPeer">メッセージを通報</button>
+    </div>
+    <p id="chatStatus" role="status"></p>
+    <div id="chatList"></div>
+    <div id="chatScroll" hidden>
+      <button id="olderChat" hidden>以前のメッセージ</button>
+      <ol id="messages"></ol>
+    </div>
+    <button id="newMessages" hidden>新着メッセージ ↓</button>
+    <form id="compose" hidden>
+      <input id="messageText" maxlength="200" required autocomplete="off" enterkeyhint="send"
+        aria-label="メッセージ" placeholder="メッセージを入力">
+      <button>送信</button>
+    </form>
+  </dialog>
   <dialog id="recoveryDialog" aria-labelledby="recoveryTitle">
-    <p id="recoveryRules" hidden>通信が切れると試合を一時停止します。再接続の猶予は1試合で合計15秒。残り時間内に戻れば再開できます。猶予切れ・途中退出は敗北となり、退出側はレート−48・現在の連勝は0、不戦勝側は＋16です（レート上下限を除く）。</p><p id="recoveryCause"></p>
+    <p id="recoveryRules" hidden>通信が切れると試合を一時停止します。再接続は1試合につき各プレイヤー1回、切断確定から15秒以内です。短い通信遅延は数えません。2回目の切断・猶予切れ・途中退出は敗北となり、退出側はレート−48・現在の連勝は0、不戦勝側は＋16です（レート上下限を除く）。</p><p id="recoveryCause"></p><p id="recoveryCount"></p>
     <h2 id="recoveryTitle">対戦を一時停止中</h2>
     <p role="status">再接続まで残り <strong id="recoverySeconds">15</strong> 秒</p>
     <button id="recoveryLeave" class="btn-ghost" type="button">敗北扱いで退出</button>
@@ -1137,7 +1209,7 @@
         </div>
 
         <button id="resumeButton" class="btn-primary" hidden>対戦に復帰する</button>
-        <nav class="social-nav"><button id="openRanks">ランキング</button><button id="historyButton">対戦履歴</button><button id="chatOpen">チャット</button></nav>
+        <nav class="social-nav"><button id="openRanks">ランキング</button><button id="historyButton">対戦履歴</button><button id="chatOpen">チャット<span class="unread" id="chatUnread" aria-live="polite" hidden></span></button></nav>
 
         <dialog id="historyDialog" aria-labelledby="historyTitle" style="max-width:92vw;max-height:80vh">
           <form method="dialog"><button>閉じる</button></form><h2 id="historyTitle">ランク戦の対戦履歴</h2>
@@ -1217,7 +1289,7 @@
       </div>
 
       <!-- 自分のレート・連勝ステータス -->
-      <p class="subbox">通信が切れると試合を一時停止します。再接続の猶予は1試合で合計15秒。残り時間内に戻れば再開できます。猶予切れ・途中退出は敗北となり、退出側はレート−48・現在の連勝は0、不戦勝側は＋16です（レート上下限を除く）。</p>
+      <p class="subbox">通信が切れると試合を一時停止します。再接続は1試合につき各プレイヤー1回、切断確定から15秒以内です。短い通信遅延は数えません。2回目の切断・猶予切れ・途中退出は敗北となり、退出側はレート−48・現在の連勝は0、不戦勝側は＋16です（レート上下限を除く）。</p>
       <div id="mmMyProfileBox" class="subbox row-between">
         <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
           <strong id="mmMyRateBadge" style="font-family:monospace; font-size:16px; color:var(--accent);">RATE 1000</strong>
@@ -6050,7 +6122,7 @@
 
       // Reliable actions survive a replacement data channel. Position frames are snapshots.
       function newLink() {
-        return { budget: graceMs, sent: 0, received: 0, pending: new Map(), frame: null,
+        return { serverAt: Date.now(), mine: true, theirs: true, sent: 0, received: 0, pending: new Map(), frame: null,
           lastAck: Date.now(), probe: 0, peerProbe: 0, started: 0, dialAt: 0,
           relay: false, exchanging: false, lastRelayProbe: 0, peerId: null };
       }
@@ -6080,6 +6152,10 @@
         pausedAt = performance.now();
         link.started = Math.min(Date.now(), link.lastAck + missedHeartbeatMs);
         link.resumeProbe = link.probe + 1;
+        link.confirmed = false;
+        link.pulsed = 0;
+        link.deadline = link.started + graceMs + 3000;
+        document.getElementById('recoveryCount').textContent = '';
         for (const t of gameTimers) clearTimeout(t.id);
         pausedAnimations = document.getElementById('floorArenaScreen').getAnimations({subtree:true})
           .filter(a => a.playState === 'running');
@@ -6087,18 +6163,70 @@
         arena.activePointers.clear();
         for (const cup of arena.cups) cup.grabbed = false;
         arena.handPos.active = false;
-        document.getElementById('recoverySeconds').textContent = Math.ceil(link.budget/1000);
+        document.getElementById('recoverySeconds').textContent = Math.ceil(graceMs/1000);
         document.getElementById('recoveryRules').hidden = !arena.live.isRandomMatch;
         document.getElementById('recoveryCause').textContent = !navigator.onLine ? 'この端末がオフラインです。' : '対戦相手との接続を確認しています。';
         document.getElementById('recoveryDialog').showModal();
         writeTransport(probePacket());
       }
-      function finishPause() {
+      function hasServerPresence() {
+        return arena.live.supabaseRated || arena.live.friendPresence;
+      }
+
+      function resumeWhenReady() {
+        if (pausedAt === null || document.hidden || !navigator.onLine ||
+            !(link.lastEcho >= link.resumeProbe)) return;
+        if (hasServerPresence() && !link.confirmed) return;
+        if (!hasServerPresence() && Date.now() - link.started >= 3000) {
+          // Local-only friend games have no authenticated server session.
+          const side = link.ownOffline ? 'mine' : 'theirs';
+          if (!link[side] || Date.now() >= link.deadline) {
+            endDisconnected(!!link.ownOffline);
+            return;
+          }
+          link[side] = false;
+        }
         link.ownOffline = false;
-        link.budget = Math.max(0,link.budget - (Date.now()-link.started));
         resumeClock();
         for (const packet of link.pending.values()) writeTransport(packet);
         if (link.frame) writeTransport(link.frame);
+      }
+
+      async function checkPresence(current) {
+        const requestPause = current.started;
+        current.pulsed = Date.now();
+        current.pulsing = true;
+        try {
+          const args = {p_match_id:arena.live.matchId};
+          if (arena.live.friendPresence) args.p_peer = arena.live.opponentId;
+          const {data} = await RankedService.sb.rpc(
+            arena.live.friendPresence ? 'cv_friend_connection' : 'cv_connection_state', args);
+          if (current !== link || !arena.live.connected || arena.live.matchFinished || !data) return;
+          if (['expired','forfeited','timed_out'].includes(data.status)) {
+            endDisconnected(data.status === 'timed_out');
+            return;
+          }
+          if (data.status !== 'active' || document.hidden || !navigator.onLine || requestPause !== current.started) return;
+          current.serverAt = Date.now();
+          current.mine = data.mine;
+          current.theirs = data.theirs;
+          if (data.reply) exchangeRecovery(current);
+          if (data.peerOffline) {
+            pauseLink();
+            current.deadline = Date.now() + data.remaining;
+            document.getElementById('recoveryCause').textContent = '相手の通信が切断されました。';
+          }
+          current.confirmed = !data.peerOffline;
+          if (pausedAt !== null) {
+            document.getElementById('recoveryCount').textContent =
+              '再接続の残り回数　あなた ' + Number(data.mine) + '回 ／ 相手 ' + Number(data.theirs) + '回';
+            resumeWhenReady();
+          }
+        } catch {
+          // The next heartbeat retries. A failed request cannot establish a win.
+        } finally {
+          current.pulsing = false;
+        }
       }
       function consumeProbe(packet) {
         if (document.hidden && pausedAt !== null) return;
@@ -6109,12 +6237,8 @@
           link.lastEcho = packet.echo;
           link.lastAck = Date.now();
         }
-        if (pausedAt !== null && Date.now()-link.started >= link.budget) {
-          endDisconnected(!navigator.onLine || link.ownOffline);
-          return;
-        }
-        if (pausedAt !== null && !document.hidden && link.lastEcho >= link.resumeProbe) finishPause();
-        else if (packet.paused && pausedAt === null && link.peerPause !== true) {
+        if (pausedAt !== null) resumeWhenReady();
+        else if (packet.paused && link.peerPause !== true) {
           pauseLink();
           if (packet.offline) document.getElementById('recoveryCause').textContent='相手の端末がオフラインです。';
         }
@@ -6147,7 +6271,7 @@
       const checkpointKey = 'cv_ranked_checkpoint_v2';
       const persistentKey=()=>checkpointKey+'_'+RankedService.profile.userId;
       const roundFields = ['phase','role','cupCount','ballIdx','timerCode','mixDurationSec','flashOn','blackoutOn','distractOn','usedFlash','usedBlackoutCount','usedDistractCount','blackoutLeft','distractLeft'];
-      const matchFields = ['matchId','matchSecret','myName','oppName','isHost','firstShufflerIsHost','shufflerIsHost','roundIndex','myPoints','oppPoints','myWins','oppWins','roundHistory','opponentId','roomCode','isRandomMatch','supabaseRated'];
+      const matchFields = ['matchId','matchSecret','myName','oppName','isHost','firstShufflerIsHost','shufflerIsHost','roundIndex','myPoints','oppPoints','myWins','oppWins','roundHistory','opponentId','roomCode','isRandomMatch','supabaseRated','friendPresence'];
       const pickFields = (obj,keys) => Object.fromEntries(keys.map(k=>[k,obj[k]]));
       function checkpoint() {
         if (!arena.live.connected || !arena.live.matchId || arena.live.matchFinished || !arena.cups.length) return;
@@ -6160,8 +6284,8 @@
           guess:Math.max(0,now-arena.guessStartTime), light:Math.max(0,arena.lightBusyUntil-now),
           blackout:Math.max(0,arena.blackoutCooldownUntil-now), distract:Math.max(0,arena.distractCooldownUntil-now),
           intermission:Math.max(0,(arena.live.nextRoundTimerId?.due ?? now)-now),
-          budget:link.budget-(pausedAt===null?0:Date.now()-link.started),
-          wire:pickFields(link,['sent','received','probe','peerProbe','frame']),pending:[...link.pending],applied:link.applied || 0
+          budget:graceMs + 3000,
+          wire:pickFields(link,['sent','received','probe','peerProbe','frame','mine','theirs']),pending:[...link.pending],applied:link.applied || 0
         };
         if (arena.role==='guesser') delete saved.round.ballIdx;
         if (arena.live.leaving) return;
@@ -6178,7 +6302,7 @@
         Object.assign(arena,s.round,{context:'live'});
         if(arena.role==='guesser') arena.ballIdx=-1;
         Object.assign(arena.live,s.live,{connected:true,matchFinished:false,transport:s.transport});
-        link=Object.assign(newLink(),s.wire,{received:s.applied,applied:s.applied,pending:new Map(s.pending),relay:s.live.supabaseRated,peerId:s.remotePeer,budget});
+        link=Object.assign(newLink(),s.wire,{received:s.applied,applied:s.applied,pending:new Map(s.pending),relay:s.live.supabaseRated,peerId:s.remotePeer});
         if (s.transport==='bc') {
           arena.live.bc=new BroadcastChannel('cupvision_v4_'+s.live.roomCode);
           arena.live.bc.onmessage=e=>receivePacket(e.data,'bc');
@@ -6193,6 +6317,9 @@
         buildArenaCups(s.positions);
         arena.live.remoteTargets=arena.cups.map(c=>({x:c.x,y:c.y}));
         pauseLink();
+        link.ownOffline = true;
+        link.started = s.savedAt;
+        link.deadline = s.savedAt + s.budget;
         const now=gameNow();
         arena.lightBusyUntil=now+s.light;
         arena.blackoutCooldownUntil=now+s.blackout;
@@ -6240,14 +6367,17 @@
         checkpoint();
         if (document.hidden && pausedAt !== null) return;
         const now = Date.now();
-        if (!arena.live.matchFinished && now-link.lastAck > missedHeartbeatMs) pauseLink();
+        if (!arena.live.matchFinished && (now-link.lastAck > missedHeartbeatMs ||
+            (hasServerPresence() && now-link.serverAt >= 3000))) pauseLink();
         if (pausedAt !== null) {
-          const remain = link.budget - (now-link.started);
-          document.getElementById('recoverySeconds').textContent = Math.max(0,Math.ceil(remain/1000));
-          if (remain <= 0) {
+          const remain = link.deadline - now;
+          document.getElementById('recoverySeconds').textContent = Math.max(0,Math.min(15,Math.ceil(remain/1000)));
+          const localSpent = !(link.ownOffline ? link.mine : link.theirs);
+          if (!hasServerPresence() && (remain <= 0 || (localSpent && now-link.started >= 3000))) {
             endDisconnected(!navigator.onLine || link.ownOffline);
             return;
           }
+          if (!navigator.onLine) return;
           const peer = arena.live.peer;
           if (peer && !peer.destroyed && now-link.dialAt >= 1400) {
             link.dialAt = now;
@@ -6261,17 +6391,8 @@
         writeTransport(probePacket());
         for (const p of link.pending.values()) writeTransport(p);
         if (pausedAt !== null || link.relay || (arena.live.matchFinished && link.pending.size && now-link.lastAck > missedHeartbeatMs)) exchangeRecovery(link);
-        if (arena.live.supabaseRated && !arena.live.matchFinished &&
-            now-(link.pulsed || 0)>=1000 && !link.pulsing) {
-          const current = link;
-          current.pulsed = now;
-          current.pulsing = true;
-          RankedService.sb.rpc('cv_link_heartbeat',{p_match_id:arena.live.matchId}).then(({data}) => {
-            if (link !== current || !arena.live.connected) return;
-            if (data === 'reply') exchangeRecovery(current);
-            if (data === 'forfeited' || data === 'expired') endDisconnected(false);
-          },()=>{}).finally(()=>{current.pulsing=false;});
-        }
+        if (hasServerPresence() && !arena.live.matchFinished &&
+            now-(link.pulsed || 0)>=1000 && !link.pulsing) checkPresence(link);
       }
       function receivePacket(msg, via, relayed = false) {
         if (!msg || (arena.live.transport && via !== arena.live.transport)) return;
@@ -6300,7 +6421,7 @@
         } else onLivePacket(msg, via);
       }
       window.addEventListener('offline', () => {
-        if (arena.live.connected) { link.ownOffline = true; pauseLink(); }
+        if (arena.live.connected) { link.ownOffline = true; pauseLink(); link.confirmed = false; }
       });
       window.addEventListener('online', () => {
         tickLink();
@@ -6445,7 +6566,7 @@
 
       document.addEventListener('visibilitychange', () => {
         if (arena.live.connected && !arena.live.matchFinished) {
-          if (document.hidden) { pauseLink(); checkpoint(); }
+          if (document.hidden) { pauseLink(); link.ownOffline = true; link.confirmed = false; checkpoint(); }
           else tickLink();
         }
         if (!document.hidden && arena.live.peer && arena.live.peer.disconnected && !arena.live.peer.destroyed) {
@@ -6825,6 +6946,7 @@
         arena.live.supabaseRated = !!supabaseRated;
         if (oppProfile) arena.live.oppProfile = oppProfile;
         arena.live.opponentId=oppProfile?.userId;
+        arena.live.friendPresence = !supabaseRated && !!oppProfile?.sbAuth && RankedService.backend === 'supabase';
 
         // 新試合開始時は標準設定にリセット
         arena.cupCount = 3;
@@ -8486,74 +8608,326 @@
         loadHistory();
       };
 
-      const chatEl=id=>document.getElementById(id);
-      const chat=chatEl('chatDialog'),peerSelect=chatEl('chatPeer'),messages=chatEl('messages');
-      let contacts=[],channel=null,loadVersion=0,firstMessage=null;
-      async function chatRpc(name,args={}) {
-        const {data,error}=await RankedService.sb.rpc(name,args);
-        if(error) throw Error(error.message);
+      const chatEl = id => document.getElementById(id);
+      const chat = chatEl('chatDialog');
+      const chatList = chatEl('chatList');
+      const chatScroll = chatEl('chatScroll');
+      const messages = chatEl('messages');
+      const chatStatus = chatEl('chatStatus');
+      const field = chatEl('messageText');
+      let thread = null;
+      let channel = null;
+      let refreshing = false;
+      let refreshAgain = false;
+
+      async function chatRpc(name, args = {}) {
+        const {data,error} = await RankedService.sb.rpc(name,args);
+        if (error) throw Error(error.message);
         return data;
       }
+
       async function chatAction(action) {
-        try {await action();}
-        catch(e){chatEl('chatStatus').textContent=String(e.message).includes('rate_limit')?'連続送信は3秒空けてください。':'通信または利用条件を確認してください。';}
-      }
-      async function showMessages(older=false) {
-        const p=peerSelect.value, contact=contacts.find(c=>c.peer===p),version=++loadVersion;
-        if(!older) {messages.replaceChildren(); firstMessage=null;}
-        chatEl('compose').hidden=!contact?.available;
-        chatEl('blockPeer').hidden=!contact;
-        chatEl('blockPeer').textContent=contact?.blocked?'ブロック解除':'ブロック';
-        chatEl('olderChat').hidden=true;
-        if(!contact?.available){chatEl('chatStatus').textContent=contact?'この相手とは現在チャットできません。':'チャットできる対戦相手はまだいません。';return;}
-        const rows=await chatRpc('cv_chat_read',{p,before_id:older?firstMessage:null});
-        if(version!==loadVersion || !chat.open)return;
-        chatEl('chatStatus').textContent=rows.length?'':'メッセージはまだありません。';
-        const fragment=document.createDocumentFragment();
-        for(const m of rows.slice(0,50).reverse()){
-          const li=document.createElement('li'),time=document.createElement('small');
-          time.textContent=(m.sender===p?contact.name:'あなた')+'　'+new Date(m.sent).toLocaleString('ja-JP');
-          li.append(time,m.body);
-          if(m.sender===p){const report=document.createElement('button');report.textContent='通報';report.onclick=()=>chatAction(async()=>{if(confirm('このメッセージを通報しますか？')){await chatRpc('cv_chat_report',{mid:m.id});report.disabled=true;report.textContent='通報済み';}});li.append(report);}
-          fragment.append(li);
+        const current = thread;
+        try { await action(); }
+        catch (e) {
+          if (current === thread && chat.open) {
+            chatStatus.textContent = String(e.message).includes('rate_limit')
+              ? '連続送信は3秒空けてください。' : '通信または利用条件を確認してください。';
+          }
         }
-        messages.prepend(fragment);
-        firstMessage=rows[Math.min(49,rows.length-1)]?.id;
-        chatEl('olderChat').hidden=rows.length<=50;
-        if(rows.length)await chatRpc('cv_chat_seen',{p,through_id:rows[0].id});
-        if(version===loadVersion && peerSelect.selectedOptions[0])peerSelect.selectedOptions[0].textContent=contact.name;
       }
-      async function refreshChat(preferred) {
-        contacts=await chatRpc('cv_contacts');
-        peerSelect.replaceChildren(...contacts.map(c=>new Option(c.name+(c.unread?'（未読 '+c.unread+'）':''),c.peer)));
-        if(contacts.some(c=>c.peer===preferred))peerSelect.value=preferred;
-        else if(preferred){peerSelect.selectedIndex=-1;}
-        await showMessages();
+
+      function chatNode(tag, text, className = '') {
+        const node = document.createElement(tag);
+        node.className = className;
+        node.textContent = text;
+        return node;
       }
-      async function openChat(peer) {
-        if(arena.context==='live' && arena.live.connected && !arena.live.matchFinished)return;
-        chat.showModal(); messages.replaceChildren();chatEl('chatStatus').textContent='読み込み中…';
-        await rankReady;
-        if(!RankedService.sb){chatEl('chatStatus').textContent='オンラインでご利用ください。';return;}
-        if(!chat.open)return;
-        channel=RankedService.sb.channel('cv-chat-'+makeRandomUuid()).on('postgres_changes',
-          {event:'INSERT',schema:'public',table:'cv_chat_messages',filter:'recipient=eq.'+RankedService.profile.userId},
-          ()=>chatAction(()=>refreshChat(peerSelect.value))).subscribe(status=>{
-            if(status==='SUBSCRIBED' && chat.open)chatAction(()=>refreshChat(peerSelect.value||peer));
+
+      function chatTime(sent) {
+        const date = new Date(sent);
+        const time = date.toLocaleTimeString('ja-JP',{hour:'2-digit',minute:'2-digit'});
+        if (date.toDateString() === new Date().toDateString()) return time;
+        return date.toLocaleDateString('ja-JP',{month:'numeric',day:'numeric'}) + ' ' + time;
+      }
+
+      function renderInbox(contacts) {
+        const badge = chatEl('chatUnread');
+        const count = contacts.reduce((total,c) => total + Number(c.unread),0);
+        badge.hidden = !count;
+        badge.textContent = String(count);
+        chatEl('chatOpen').setAttribute('aria-label',count ? 'チャット 未読' + count + '件' : 'チャット');
+        if (!chat.open || thread) return;
+        chatStatus.textContent = contacts.length ? '' : 'チャットできる対戦相手はまだいません。';
+        chatList.replaceChildren(...contacts.map(c => {
+          const button = chatNode('button','');
+          const summary = chatNode('span','','chat-summary');
+          const preview = c.available ? c.body || 'メッセージはまだありません'
+            : c.blocked ? 'ブロック中' : '現在チャットできません';
+          summary.append(chatNode('strong',c.name),chatNode('small',preview));
+          const meta = chatNode('span',c.sent ? chatTime(c.sent) : '','chat-meta');
+          if (Number(c.unread)) meta.append(chatNode('span',c.unread,'unread'));
+          button.append(chatNode('span',Array.from(c.name)[0],'chat-avatar'),summary,meta);
+          button.onclick = () => selectChat(c.peer);
+          return button;
+        }));
+      }
+
+      function atLatest() {
+        return chatScroll.scrollHeight - chatScroll.scrollTop - chatScroll.clientHeight < 24;
+      }
+
+      function markVisible() {
+        const current = thread;
+        if (!current?.available || !chat.open || document.hidden || current.marking ||
+            !current.unseen || !atLatest() || !chatScroll.clientHeight) return;
+        const through = current.unseen;
+        current.marking = true;
+        chatAction(async () => {
+          try {
+            await chatRpc('cv_chat_seen',{p:current.peer,through_id:through});
+            current.readThrough = through;
+            if (current.unseen === through) current.unseen = null;
+            refreshChat();
+          } finally { current.marking = false; }
+        });
+      }
+
+      function showLatest() {
+        chatScroll.scrollTop = chatScroll.scrollHeight;
+        chatEl('newMessages').hidden = true;
+        markVisible();
+      }
+
+      function messageNode(current, row) {
+        const mine = row.sender !== current.peer;
+        const item = chatNode('li','',mine ? 'mine' : '');
+        const report = !mine && current.reporting;
+        const bubble = chatNode(report ? 'button' : 'span',row.body,'bubble');
+        if (report) bubble.onclick = () => chatAction(async () => {
+          if (!confirm('このメッセージを通報しますか？')) return;
+          await chatRpc('cv_chat_report',{mid:row.id});
+          if (thread !== current) return;
+          setReporting(false);
+          chatStatus.textContent = '通報を受け付けました。';
+        });
+        const receipt = mine && row.seen ? '既読\n' : '';
+        item.append(bubble,chatNode('small',receipt + chatTime(row.sent)));
+        return item;
+      }
+
+      function setReporting(enabled) {
+        thread.reporting = enabled;
+        chatEl('reportPeer').textContent = enabled ? '通報をキャンセル' : 'メッセージを通報';
+        chatStatus.textContent = enabled ? '通報する相手のメッセージを選んでください。' : '';
+        for (const entry of thread.entries.values()) {
+          entry.node.replaceWith(entry.node = messageNode(thread,entry.row));
+        }
+      }
+
+      async function loadMessages(current, older = false) {
+        const before = older ? current.first : null;
+        const rows = await chatRpc('cv_chat_read',{p:current.peer,before_id:before});
+        // Bridge a gap longer than one page after a suspended tab comes back.
+        if (!older && current.latest) {
+          while (rows.at(-1)?.id > current.latest && current === thread && chat.open) {
+            const page = await chatRpc('cv_chat_read',{p:current.peer,before_id:rows.at(-1).id});
+            if (!page.length) break;
+            rows.push(...page);
+          }
+        }
+        if (current !== thread || !chat.open || !current.available) return;
+        const follow = atLatest();
+        const height = chatScroll.scrollHeight;
+        const fragment = document.createDocumentFragment();
+        const initial = !current.entries.size;
+        let added = false;
+        const page = older || initial ? rows.slice(0,50) : rows.filter(row => row.id >= current.first);
+        if (!older) current.latest = rows[0]?.id;
+        for (const row of page.reverse()) {
+          const entry = current.entries.get(row.id);
+          if (entry) {
+            if (entry.row.seen !== row.seen) {
+              entry.row = row;
+              entry.node.replaceWith(entry.node = messageNode(current,row));
+            }
+            continue;
+          }
+          const node = messageNode(current,row);
+          current.entries.set(row.id,{node,row});
+          fragment.append(node);
+          added = true;
+          if (row.sender === current.peer && !row.seen && row.id > current.readThrough)
+            current.unseen = Math.max(current.unseen || 0,row.id);
+        }
+        if (older || initial) {
+          current.first = rows[Math.min(rows.length,50)-1]?.id;
+          chatEl('olderChat').hidden = rows.length <= 50;
+        }
+        if (older) {
+          messages.prepend(fragment);
+          chatScroll.scrollTop += chatScroll.scrollHeight - height;
+        } else {
+          messages.append(fragment);
+          if (!current.reporting && (initial || added))
+            chatStatus.textContent = rows.length ? '' : 'メッセージはまだありません。';
+          if (follow || initial) showLatest();
+          else if (added) chatEl('newMessages').hidden = false;
+        }
+        chatEl('reportPeer').disabled = !current.entries.size;
+      }
+
+      async function refreshChat() {
+        if (!chatActive() || document.hidden || RankedService.backend !== 'supabase') return;
+        if (refreshing) { refreshAgain = true; return; }
+        refreshing = true;
+        await chatAction(async () => {
+          const current = thread;
+          const contacts = await chatRpc('cv_inbox');
+          renderInbox(contacts);
+          if (!current || current !== thread || !chat.open) return;
+          const contact = contacts.find(c => c.peer === current.peer);
+          chatEl('chatHeading').textContent = contact?.name || 'トーク';
+          chatEl('chatMenu').hidden = !contact;
+          chatEl('blockPeer').textContent = contact?.blocked ? 'ブロック解除' : 'ブロック';
+          current.blocked = contact?.blocked;
+          current.available = contact?.available;
+          chatEl('compose').hidden = !current.available;
+          chatEl('reportPeer').hidden = !current.available;
+          if (!current.available) {
+            messages.replaceChildren();
+            current.entries.clear();
+            chatEl('olderChat').hidden = chatEl('newMessages').hidden = true;
+            chatStatus.textContent = current.blocked ? 'ブロック中です。' : 'この相手とは現在チャットできません。';
+            return;
+          }
+          await loadMessages(current);
+        });
+        refreshing = false;
+        if (refreshAgain) {
+          refreshAgain = false;
+          refreshChat();
+        }
+      }
+
+      function toggleChatMenu(open) {
+        chatEl('chatOptions').hidden = !open;
+        chatEl('chatMenu').setAttribute('aria-expanded',String(open));
+      }
+
+      function selectChat(peer) {
+        thread = peer ? {peer,entries:new Map(),readThrough:0} : null;
+        messages.replaceChildren();
+        chatList.replaceChildren();
+        field.value = '';
+        chatEl('chatHeading').textContent = peer ? 'トーク' : 'トーク一覧';
+        chatStatus.textContent = '読み込み中…';
+        chatEl('chatBack').hidden = chatScroll.hidden = !peer;
+        chatList.hidden = !!peer;
+        chatEl('chatMenu').hidden = chatEl('olderChat').hidden = chatEl('newMessages').hidden = true;
+        chatEl('reportPeer').textContent = 'メッセージを通報';
+        chatEl('compose').hidden = true;
+        toggleChatMenu(false);
+        syncChat();
+      }
+
+      function chatActive() {
+        return chat.open || !el.startScreen.classList.contains('hidden');
+      }
+
+      function syncChat() {
+        const sb = RankedService.sb;
+        if (!chatActive()) {
+          if (channel) sb.removeChannel(channel);
+          channel = null;
+          return;
+        }
+        if (RankedService.backend !== 'supabase') {
+          if (chat.open) chatStatus.textContent = 'オンラインでご利用ください。';
+          return;
+        }
+        if (!channel && sb.channel) {
+          const id = RankedService.profile.userId;
+          const changes = {event:'*',schema:'public',table:'cv_chat_messages'};
+          channel = sb.channel('cv-chat-' + makeRandomUuid());
+          channel.on('postgres_changes',{...changes,filter:'recipient=eq.'+id},refreshChat);
+          channel.on('postgres_changes',{...changes,filter:'sender=eq.'+id},refreshChat);
+          channel.subscribe(status => {
+            if (status === 'SUBSCRIBED') refreshChat();
           });
-        await refreshChat(peer);
+        }
+        refreshChat();
       }
-      chat.onclose=()=>{loadVersion++;if(channel)RankedService.sb.removeChannel(channel);channel=null;};
-      chatEl('chatOpen').onclick=()=>chatAction(()=>openChat());
-      peerSelect.onchange=()=>chatAction(()=>showMessages());
-      chatEl('olderChat').onclick=()=>chatAction(()=>showMessages(true));
-      chatEl('blockPeer').onclick=()=>chatAction(async()=>{const p=peerSelect.value,c=contacts.find(c=>c.peer===p);
-        await chatRpc('cv_chat_block',{p,on_off:!c.blocked});await refreshChat(p);});
-      chatEl('compose').onsubmit=e=>{e.preventDefault();chatAction(async()=>{
-        const field=chatEl('messageText'),p=peerSelect.value;
-        await chatRpc('cv_chat_send',{p,msg:field.value});field.value='';await showMessages();
-      });};
-      chatEl('resultChat').onclick=()=>chatAction(()=>openChat(arena.live.opponentId));
+
+      function sizeChat() {
+        if (!chat.open || !window.visualViewport) return;
+        const follow = atLatest();
+        chat.style.setProperty('--chat-top',window.visualViewport.offsetTop + 'px');
+        chat.style.setProperty('--chat-height',window.visualViewport.height + 'px');
+        if (follow) showLatest();
+      }
+
+      async function openChat(peer) {
+        await rankReady;
+        if (arena.context === 'live' && arena.live.connected && !arena.live.matchFinished) return;
+        chat.showModal();
+        selectChat(peer);
+        sizeChat();
+      }
+
+      chat.onclose = () => { thread = null; syncChat(); };
+      chatEl('chatOpen').onclick = () => openChat();
+      chatEl('resultChat').onclick = () => openChat(arena.live.opponentId);
+      chatEl('chatClose').onclick = () => chat.close();
+      chatEl('chatBack').onclick = () => selectChat();
+      chatEl('chatMenu').onclick = () => toggleChatMenu(chatEl('chatOptions').hidden);
+      chat.addEventListener('click',event => {
+        if (event.target !== chatEl('chatMenu')) toggleChatMenu(false);
+      });
+      chatEl('reportPeer').onclick = () => setReporting(!thread.reporting);
+      chatEl('blockPeer').onclick = () => chatAction(async () => {
+        const current = thread;
+        await chatRpc('cv_chat_block',{p:current.peer,on_off:!current.blocked});
+        if (current === thread) selectChat(current.peer);
+      });
+      chatEl('olderChat').onclick = () => chatAction(async () => {
+        const button = chatEl('olderChat');
+        button.disabled = true;
+        try { await loadMessages(thread,true); }
+        finally { button.disabled = false; }
+      });
+      chatScroll.onscroll = () => {
+        if (atLatest()) {
+          chatEl('newMessages').hidden = true;
+          markVisible();
+        }
+      };
+      chatEl('newMessages').onclick = showLatest;
+      chatEl('compose').onsubmit = event => {
+        event.preventDefault();
+        const current = thread;
+        const msg = field.value.trim();
+        if (!msg || current.sending) return;
+        current.sending = true;
+        chatAction(async () => {
+          try {
+            await chatRpc('cv_chat_send',{p:current.peer,msg});
+            if (current !== thread) return;
+            if (field.value.trim() === msg) field.value = '';
+            chatStatus.textContent = '';
+            refreshChat();
+          } finally { current.sending = false; }
+        });
+      };
+      field.addEventListener('focus',sizeChat);
+      window.addEventListener('resize',sizeChat);
+      window.visualViewport?.addEventListener('resize',sizeChat);
+      window.visualViewport?.addEventListener('scroll',sizeChat);
+      new MutationObserver(syncChat).observe(el.startScreen,{attributes:true,attributeFilter:['class']});
+      document.addEventListener('visibilitychange',syncChat);
+      window.addEventListener('online',syncChat);
+      window.addEventListener('focus',refreshChat);
+      setInterval(refreshChat,15000);
 
       const rankReady = RankedService.init();
       window.addEventListener('hashchange', checkStartupUrl);
@@ -8592,6 +8966,7 @@
       }
       resumeButton.onclick=()=>{const value=localStorage.getItem(persistentKey());if(value){sessionStorage.setItem(checkpointKey,value);startFromLocation();}};
       rankReady.then(offerResume);
+      rankReady.then(syncChat);
       setInterval(offerResume,1000);
       startFromLocation();
     })();
