@@ -23,6 +23,7 @@ test('launch ACLs, budgets, game RPCs and isolated retention',async t=>{
   const before=(await run(sql('security_check'))).at(-2).rows;
   await run(sql('security'));
   await run(sql('security'));
+  await run(sql('integrity'));
   assert.deepEqual((await run(sql('security_check'))).at(-2).rows,before);
   assert.equal(await value(`count(*) from pg_tables where schemaname='public' and rowsecurity`),12);
   assert.equal(await value(`count(*) from pg_proc where pronamespace='public'::regnamespace
@@ -92,7 +93,7 @@ test('launch ACLs, budgets, game RPCs and isolated retention',async t=>{
     await login(c);
     const ready=await value('cv_issue_ticket()');
     await login(b);
-    const id=(await value("cv_start_ranked_match($1,$2,$3)",[c,both?'expired-test':'timeout-test',ready])).match_id;
+    const id=(await value("cv_rank_open($1,$2,$3)",[c,both?'expired-test':'timeout-test',ready])).match_id;
     assert.ok(id);
     await run('reset role');
     await rows(`update cup_vision_matches set seen_a=now()-interval '25 seconds',
@@ -131,6 +132,19 @@ test('launch ACLs, budgets, game RPCs and isolated retention',async t=>{
   assert.equal(await value('cv_guard.prune_connection_logs()'),0);
   assert.deepEqual(await value('array_agg(runid order by runid) from cron.job_run_details'),[3,4,5]);
   await run(sql('cron_check'));
+  await run(sql('integrity_maintenance'));
+  await run(sql('integrity_maintenance'));
+  assert.equal(await value('count(*) from cron.job'),3);
+  await run(sql('integrity_review'));
+  await run(`insert into cv_guard.signals(actor,reason,outcome,hour_utc,last_seen) values
+      (gen_random_uuid(),'expired','review',now(),now()-interval '31 days'),
+      (gen_random_uuid(),'recent','review',now(),now());
+    insert into cv_guard.attempts(player,mode,request,created_at)
+      select id,'daily',gen_random_uuid(),now()-interval '8 days' from auth.users;
+    select cv_guard.prune_integrity()`);
+  assert.equal(await value("count(*) from cv_guard.signals where reason='expired'"),0);
+  assert.equal(await value("count(*) from cv_guard.signals where reason='recent'"),1);
+  assert.equal(await value('count(*) from cv_guard.attempts'),0);
   assert.equal(await value('count(*) from cv_chat_messages'),1);
   await login(a);
   await assert.rejects(run('select cv_guard.prune_connection_logs()'),/permission denied/);

@@ -12,8 +12,8 @@ test('Workers headers match actual scripts and a release after a test build is c
   for(const file of ['assets','vendor',...fs.readdirSync('.').filter(n=>/\.(js|css|html)$/.test(n))]){
     fs.cpSync(file,path.join(cwd,file),{recursive:true,filter:n=>!n.includes('node_modules')});
   }
-  const build=flag=>execFileSync(process.execPath,[path.resolve('build.cjs')],{
-    cwd,env:{...process.env,CV_TEST_TOOLS:flag},stdio:'pipe'});
+  const build=(flag,sitekey='')=>execFileSync(process.execPath,[path.resolve('build.cjs')],{
+    cwd,env:{...process.env,CV_TEST_TOOLS:flag,CV_TURNSTILE_SITE_KEY:sitekey},stdio:'pipe'});
   const dist=path.join(cwd,'dist');
   const read=file=>fs.readFileSync(path.join(dist,file),'utf8');
   for (const flag of ['1','']) {
@@ -31,6 +31,13 @@ test('Workers headers match actual scripts and a release after a test build is c
     for(const [,src] of html.matchAll(/<(?:script|link|img)\b[^>]*?(?:src|href)="([^"]+)"/gi)) read(src);
     assert.equal(fs.readdirSync(dist,{recursive:true}).some(n=>/\.(sql|json|env|pem|key|map)$/i.test(n)),false);
   }
+  assert.doesNotMatch(read('_headers'),/challenges\.cloudflare/);
+  const sitekey='1x00000000000000000000AA';
+  build('1',sitekey);
+  assert.ok(read('index.html').includes(sitekey));
+  for(const kind of ['script','frame','connect'])
+    assert.match(read('_headers'),new RegExp(kind+'-src[^;]*https://challenges\\.cloudflare\\.com'));
+  assert.throws(()=>build('','not-a-site-key'),/public Turnstile/);
   const entry=path.join(cwd,'index.html');
   const source=fs.readFileSync(entry,'utf8');
   fs.writeFileSync(entry,source.replace(/supabaseAnonKey:.*$/m,"supabaseAnonKey: 'not-a-public-key'"));

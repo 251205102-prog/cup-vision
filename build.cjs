@@ -13,6 +13,11 @@ function publicKey(value) {
   } catch { return false; }
 }
 if (!key || !publicKey(key[1])) throw Error('Use only a Supabase publishable or anon key');
+const sitekey=(process.env.CV_TURNSTILE_SITE_KEY || '').trim();
+if (sitekey && !/^(?:0x[\w-]{20,24}|[123]x0{20}A[AB])$/.test(sitekey))
+  throw Error('Expected a public Turnstile site key');
+html=html.replace('/* TURNSTILE_SITE_KEY */ ""',JSON.stringify(sitekey));
+const challenge=sitekey ? ' https://challenges.cloudflare.com' : '';
 if (process.env.CV_TEST_TOOLS === '1') {
   html = html.replace('<!-- TEST_TOOLS_SCRIPT -->','<script src="test-tools.js"></script>')
     .replace('// TEST_TOOLS_INIT',`rankReady.then(() => {
@@ -27,7 +32,7 @@ if (process.env.CV_TEST_TOOLS === '1') {
       }).catch(()=>console.warn('テスト機能を初期化できませんでした。'));`);
 }
 const files = new Set(['index.html','vendor/peerjs.LICENSE','vendor/supabase.LICENSE']);
-const allowed = new Set(['cpu.js','ranks.js','tower.js','tunnel.js','skins.js','motion.js','vision.css',
+const allowed = new Set(['integrity.js','cpu.js','ranks.js','tower.js','tunnel.js','skins.js','motion.js','vision.css',
   'vendor/peerjs-1.5.4.min.js','vendor/supabase-2.120.0.js']);
 if (process.env.CV_TEST_TOOLS === '1') allowed.add('test-tools.js');
 for (const [tag,src] of html.matchAll(/<(?:script|link|img)\b[^>]*?\b(?:src|href)="([^"]+)"[^>]*>/gi)) {
@@ -39,9 +44,10 @@ for (const [tag,src] of html.matchAll(/<(?:script|link|img)\b[^>]*?\b(?:src|href
 }
 const inline = Array.from(html.matchAll(/<script>([\s\S]*?)<\/script>/g),m=>"'"+hash('sha256',m[1])+"'");
 const csp = [
-  "default-src 'self'", "script-src 'self' "+inline.join(' '),
+  "default-src 'self'", "script-src 'self' "+inline.join(' ')+challenge,
+  sitekey ? 'frame-src'+challenge : "frame-src 'none'",
   "style-src 'self' 'unsafe-inline'", "img-src 'self' data: blob:",
-  "connect-src 'self' https://rpcktfgokbtqfgwiavlt.supabase.co wss://rpcktfgokbtqfgwiavlt.supabase.co https://0.peerjs.com wss://0.peerjs.com",
+  "connect-src 'self' https://rpcktfgokbtqfgwiavlt.supabase.co wss://rpcktfgokbtqfgwiavlt.supabase.co https://0.peerjs.com wss://0.peerjs.com"+challenge,
   "object-src 'none'", "base-uri 'none'", "frame-ancestors 'none'", "form-action 'self'"
 ].join('; ');
 const headers = `/*
