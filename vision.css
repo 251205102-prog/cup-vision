@@ -415,9 +415,9 @@ dialog p { margin:12px 0 }
   #vsSplashOverlay #vsRoleNotice { font-size:10px !important }
 }
 
-/* Fixed center and feathered circular aperture, relative to the stage's short side.
-   Soft mode matches the backdrop more closely at the same visibility and timing. */
-.tower-iris {
+/* Radii are fractions of the long side. At 3:2, 18.67% of the half-width
+   equals 70% of the original inner stop (40% of the half-height). */
+.tunnel-vision {
   --veil:3,5,10;
   position:absolute;
   inset:0;
@@ -425,10 +425,58 @@ dialog p { margin:12px 0 }
   z-index:820;
   opacity:0;
   transform-origin:50% 50%;
-  background:radial-gradient(circle closest-side at 50% 50%,
-    rgba(var(--veil),.44) 0%, rgba(var(--veil),.48) 40%,
-    rgba(var(--veil),.55) 52%, rgba(var(--veil),.78) 76%,
-    rgba(var(--veil),.86) 88%, rgba(var(--veil),.89) 100%);
+  background:radial-gradient(circle farthest-side at 50% 50%,
+    rgba(var(--veil),.70) 0%, rgba(var(--veil),.73) 18.67%,
+    rgba(var(--veil),.80) 24%, rgba(var(--veil),.93) 35%,
+    rgba(var(--veil),.97) 41%, rgba(var(--veil),.985) 47%);
 }
-.tower-iris.soft { --veil:23,26,33 }
-[data-theme=light] .tower-iris.soft { --veil:171,176,185 }
+.tunnel-vision.soft { --veil:23,26,33 }
+[data-theme=light] .tunnel-vision.soft { --veil:171,176,185 }
+#triggerBlackoutBtn { flex-wrap:wrap; justify-content:center; line-height:1.35 }
+#arenaBlackoutToggle,#triggerBlackoutBtn { overflow-wrap:anywhere; min-width:0 }
+@media(max-width:540px) {
+  #floorSetupBar div:has(> #arenaFlashToggle) { grid-template-columns:repeat(2,minmax(0,1fr)) }
+  #arenaBlackoutToggle,#triggerBlackoutBtn { grid-column:1/-1; grid-row:1 }
+}
+
+#brandSlot { margin:0; min-width:0 }
+button#brandHome {
+  padding:0; min-height:44px; border:0; border-radius:8px; background:none;
+  color:var(--text); touch-action:manipulation;
+}
+@media(hover:hover) {
+  #brandHome:hover { color:var(--accent); filter:brightness(1.15) }
+}
+#brandHome:active { transform:scale(.97) }
+dialog > button#brandHome {
+  position:fixed; top:14px; left:max(32px, (100vw - var(--page))/2);
+  color:white; z-index:10;
+}
+dialog:has(> #brandHome):not(#chatDialog) {
+  max-height:calc(100dvh - 124px) !important;
+}
+#chatDialog {
+  --panel-height:min(42rem, calc(var(--chat-height,100dvh) - 68px));
+  height:var(--panel-height);
+  top:calc(var(--chat-top,0px) + max(62px, (var(--chat-height,100dvh) - var(--panel-height))/2));
+}
+#chatDialog > #brandHome { top:calc(var(--chat-top,0px) + 8px) }
+#exitDialog { max-width:25rem; color:var(--text) }
+#exitDialog small { color:var(--text-muted) }
+#exitDialog .grid-2 { margin-top:20px }
+@media(max-width:920px) {
+  dialog > button#brandHome { left:18px }
+}
+@media(max-width:760px) {
+  dialog > button#brandHome { top:8px }
+}
+@media(max-width:540px), (max-height:560px) {
+  #chatDialog { top:calc(var(--chat-top,0px) + 56px); height:calc(var(--chat-height,100dvh) - 56px) }
+}
+@media(max-width:420px) {
+  dialog > button#brandHome { left:12px }
+}
+@media(max-width:350px) {
+  #brandHome { font-size:16px; gap:3px }
+  #brandHome svg { width:25px }
+}
