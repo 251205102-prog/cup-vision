@@ -24,6 +24,7 @@ if (process.env.CV_TEST_TOOLS === '1') {
         if (RankedService.backend !== 'supabase') return;
         return initTestTools({
           uid:RankedService.profile.userId, rpc:chatRpc, openPanel, byId, solo, updateBestBadges,
+          enableTrace:fn=>{tracePacket=fn;},
           primary:!IS_AUTOSEARCH_TAB, rankStorage, keys:{
             cpu:[cpuRecordKey], vision:[HS_NORMAL_KEY,HS_HAZARD_KEY,LEGACY_HS_KEY],
             ranked:[RANK_PROFILE_KEY,RANK_SETTLED_KEY,RANK_ACTIVE_KEY]

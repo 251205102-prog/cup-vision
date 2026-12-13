@@ -4855,6 +4855,7 @@
 
       el.floorStage.addEventListener('pointerup', releaseFloorPointer);
       el.floorStage.addEventListener('pointercancel', releaseFloorPointer);
+      el.floorStage.addEventListener('lostpointercapture', releaseFloorPointer);
 
       window.addEventListener('resize', () => {
         if (!el.floorArenaScreen.classList.contains('hidden')) {
@@ -5388,19 +5389,13 @@
             } else if (arena.live.isHost) {
               arena.live.nextRoundTimerId = gameTimeout(() => {
                 arena.live.nextRoundTimerId = null;
-                if (!arena.live.connected || arena.context !== 'live') return;
+                if (!arena.live.connected || arena.context !== 'live' || arena.phase!=='RESULT' || arena.live.roundIndex!==curR) return;
                 sendLivePacket({ t: 'NEXT_ROUND', roundIndex: nextR });
                 startLiveRound(nextR, false);
               }, 2200);
-            } else {
-              arena.live.nextRoundTimerId = gameTimeout(() => {
-                arena.live.nextRoundTimerId = null;
-                if (!arena.live.connected || arena.context !== 'live') return;
-                if (arena.live.roundIndex === curR) {
-                  startLiveRound(nextR, false);
-                }
-              }, 2900);
             }
+            // Only the host advances the round. Its unacknowledged NEXT_ROUND
+            // is retransmitted every heartbeat, including after reconnect.
           } else {
             arena.live.matchFinished = true;
             el.floorPhaseBadge.textContent = `🏁 全${TOTAL_MATCH_ROUNDS}ラウンド決着！（${arena.live.myPoints}pt 対 ${arena.live.oppPoints}pt）`;
@@ -6670,7 +6665,7 @@
 
       // Reliable actions survive a replacement data channel. Position frames are snapshots.
       function newLink() {
-        return { serverAt: Date.now(), mine: true, theirs: true, sent: 0, received: 0, pending: new Map(), frame: null,
+        return { serverAt: Date.now(), mine: true, theirs: true, sent: 0, received: 0, applied: 0, pending: new Map(), frame: null,
           lastAck: Date.now(), probe: 0, peerProbe: 0, started: 0, dialAt: 0,
           relay: false, exchanging: false, lastRelayProbe: 0, peerId: null };
       }
@@ -6984,9 +6979,14 @@
         if (hasServerPresence() && !arena.live.matchFinished &&
             now-(link.pulsed || 0)>=1000 && !link.pulsing) checkPresence(link);
       }
+      let tracePacket;
       function receivePacket(msg, via, relayed = false) {
         if (!msg || (arena.live.transport && via !== arena.live.transport)) return;
-        if (!CVIntegrity.packet(msg,arena.live,link)) return;
+        let reason='invalid-fields';
+        if (!CVIntegrity.packet(msg,arena.live,link,tracePacket && (why=>{reason=why;}))) {
+          tracePacket?.(reason,msg,arena,link);
+          return;
+        }
         if (msg.t === 'LINK') {
           if (arena.live.connected && msg.game === arena.live.matchId) {
             if (!relayed && msg.echo > (link.lastEcho || 0) && pausedAt === null) link.relay = false;
@@ -6994,21 +6994,28 @@
           }
           return;
         }
-        if (pausedAt !== null && msg.t !== 'PEER_LEFT') return;
-        if (volatilePackets.has(msg.t) && msg.round !== arena.live.roundIndex) return;
-        if (msg.seq) {
-          if (msg.seq !== link.received + 1) return;
-          link.received = msg.seq;
+        if (pausedAt !== null && msg.t !== 'PEER_LEFT') {
+          tracePacket?.('paused',msg,arena,link);
+          return;
         }
-        if (msg.seq) {
-          const current = link;
-          current.delivery = (current.delivery || Promise.resolve()).then(async () => {
-            if (current !== link || !arena.live.connected) return;
-            if (msg.round===arena.live.roundIndex) await onLivePacket(msg,via);
-            current.applied=msg.seq;
-            checkpoint();
-          }).catch(console.error);
-        } else onLivePacket(msg, via);
+        if (!msg.seq && !volatilePackets.has(msg.t)) {
+          onLivePacket(msg,via);
+          return;
+        }
+        // Commit a reliable action and its ACK in the same JS turn. A phase
+        // mismatch (e.g. MIX_END during REVEAL) is retried by the sender.
+        // Never let a failed action or a later checkpoint acknowledge a gap.
+        const current=link;
+        const result=applyRoundPacket(msg);
+        if (result!==true) {
+          tracePacket?.(result || 'role-or-phase',msg,arena,current);
+          return;
+        }
+        if (msg.seq && current===link) {
+          current.applied=current.received=msg.seq;
+          tracePacket?.('applied',msg,arena,current);
+          checkpoint();
+        }
       }
       window.addEventListener('offline', () => {
         if (arena.live.connected) { link.ownOffline = true; pauseLink(); link.confirmed = false; }
@@ -7277,14 +7284,6 @@
           return;
         }
 
-        if (msg.t === 'NEXT_ROUND') {
-          const nextR = Number(msg.roundIndex);
-          if (!arena.live.isHost && arena.phase === 'RESULT' && nextR === arena.live.roundIndex + 1 && nextR <= TOTAL_MATCH_ROUNDS) {
-            startLiveRound(nextR, false);
-          }
-          return;
-        }
-
         if (msg.t === 'REMATCH_REQ') {
           arena.live.oppRematchReady = true;
           if (msg.profile) arena.live.oppProfile = msg.profile;
@@ -7308,7 +7307,14 @@
           });
           return;
         }
+      }
 
+      function applyRoundPacket(msg) {
+        if (msg.t==='NEXT_ROUND' && arena.phase==='RESULT') {
+          // packet() has checked host direction, current round and successor.
+          startLiveRound(msg.roundIndex,false);
+          return true;
+        }
         if (msg.t === 'SETUP_SYNC' && arena.role === 'guesser' && arena.phase === 'SETUP') {
           arena.cupCount = [3, 4, 5].includes(msg.cupCount) ? msg.cupCount : 3;
           arena.timerCode = msg.timerCode;
@@ -7326,7 +7332,7 @@
           }
           buildArenaCups(msg.pos);
           updateArenaControlsUI();
-          return;
+          return true;
         }
 
         if (msg.t === 'ROUND_START' && arena.role === 'guesser' && ['SETUP', 'VS_INTRO'].includes(arena.phase) && msg.roundIndex === arena.live.roundIndex) {
@@ -7348,7 +7354,7 @@
           arena.usedBlackoutCount = 0;
           arena.usedDistractCount = 0;
           arena.phase = 'REVEAL';
-        arena.revealUntil=gameNow()+1290;
+          arena.revealUntil=gameNow()+1290;
           showFloorToast('', 'info');
           el.livePostRoundRow.classList.add('hidden');
           el.liveDisconnectBox.classList.add('hidden');
@@ -7370,20 +7376,26 @@
           el.floorTimerFill.style.backgroundColor = 'var(--accent)';
           SFX.open();
           arena.cups.forEach(c => { c.el.classList.add('lifted'); if (msg.startPos[c.id]?.[0]===msg.revealPosition?.[0] && msg.startPos[c.id]?.[1]===msg.revealPosition?.[1]) { c.ballEl.innerHTML=createBallSVG("live_ball_"+arena.runId); c.ballEl.classList.add('visible'); } });
-          await wait(1050);
-          if (myRun !== arena.runId) return;
-
-          SFX.close();
-          arena.cups.forEach(c => c.el.classList.remove('lifted'));
-          await wait(240);
-          if (myRun !== arena.runId) return;
-          arena.cups.forEach(c => { c.ballEl.classList.remove('visible'); c.ballEl.replaceChildren(); });
-
-          arena.phase = 'MIXING';
-          arena.mixStartTime = gameNow();
-          el.floorPhaseBadge.textContent = `⚡ ${arena.live.oppName} が手で混ぜています！（最大 ${arena.mixDurationSec}秒）`;
-          startLiveGuesserRenderLoop(myRun);
-          return;
+          // REVEAL is checkpointable now. Keep only the visual timers
+          // asynchronous so a reload cannot persist REVEAL with an old ACK.
+          gameTimeout(()=>{
+            if (myRun!==arena.runId || arena.phase!=='REVEAL') return;
+            SFX.close();
+            arena.cups.forEach(c => c.el.classList.remove('lifted'));
+          },1050);
+          gameTimeout(()=>{
+            if (myRun!==arena.runId || arena.phase!=='REVEAL') return;
+            arena.cups.forEach(c => {
+              c.el.classList.remove('lifted');
+              c.ballEl.classList.remove('visible');
+              c.ballEl.replaceChildren();
+            });
+            arena.phase = 'MIXING';
+            arena.mixStartTime = gameNow();
+            el.floorPhaseBadge.textContent = `⚡ ${arena.live.oppName} が手で混ぜています！（最大 ${arena.mixDurationSec}秒）`;
+            startLiveGuesserRenderLoop(myRun);
+          },1290);
+          return true;
         }
 
         if (msg.t === 'HAZARD' && arena.role === 'guesser' && arena.phase === 'MIXING') {
@@ -7391,13 +7403,13 @@
           const lightReady=gameNow()>=arena.lightBusyUntil;
           if (msg.kind === 'flash' && arena.flashOn && !arena.usedFlash) {
             arena.usedFlash = true;
-            if (!lightReady) return;
+            if (!lightReady) return true;
             arena.lightKind = 'flash';
             arena.lightBusyUntil = gameNow() + FLASH.durationMs;
             updateStakeBarUI(true);
             triggerStageFlash(el.floorBlackoutLayer);
           } else if (msg.kind === 'blackout' && arena.blackoutOn && arena.usedBlackoutCount < MAX_BLACKOUT_USES) {
-            if (!lightReady) { arena.usedBlackoutCount++; return; }
+            if (!lightReady) { arena.usedBlackoutCount++; return true; }
             arena.lightKind = arena.fullBlackout ? 'full' : 'tunnel';
             arena.blackoutLeft = 0;
             arena.lightBusyUntil = gameNow() + TunnelVision.time(arena);
@@ -7405,27 +7417,27 @@
             updateStakeBarUI(true);
             triggerDarkness(el.floorBlackoutLayer, true,{full:arena.fullBlackout});
           } else if (msg.kind === 'distract' && arena.distractOn &&
-              msg.usedDistract===arena.usedDistractCount+1 && msg.itemIdx<DISTRACTION_GALLERY.length) {
+              arena.usedDistractCount<MAX_DISTRACT_USES && msg.usedDistract===arena.usedDistractCount+1 && msg.itemIdx<DISTRACTION_GALLERY.length) {
             arena.usedDistractCount = typeof msg.usedDistract === 'number'
               ? Math.min(MAX_DISTRACT_USES, msg.usedDistract)
               : Math.min(MAX_DISTRACT_USES, arena.usedDistractCount + 1);
             updateStakeBarUI(true);
             spawnCrossingDistraction(el.floorDistractLayer, el.floorStage, msg, 1.0, true);
-          }
-          return;
+          } else return 'hazard-use';
+          return true;
         }
 
         if (msg.t === 'FRAME' && arena.role === 'guesser' && arena.phase==='MIXING' && msg.cups.length===arena.cupCount) {
           arena.live.remoteTargets = msg.cups.map(c => ({ x: c[0], y: c[1], grabbed: !!c[2], vx: c[3] || 0 }));
           if (msg.hand) arena.live.remoteHand = { x: msg.hand[0], y: msg.hand[1], active: !!msg.hand[2] };
-          return;
+          return true;
         }
 
         if (msg.t === 'MIX_END' && arena.role === 'guesser' && arena.phase==='MIXING') {
           if (msg.cups.length!==arena.cupCount || (msg.usedFlash && !arena.flashOn) ||
-              (msg.usedBlackout && !arena.blackoutOn) || (msg.usedDistract && !arena.distractOn)) return;
+              (msg.usedBlackout && !arena.blackoutOn) || (msg.usedDistract && !arena.distractOn)) return 'mix-settings';
           if (arena.live.v2 && (msg.usedBlackout!==arena.usedBlackoutCount ||
-              msg.usedFlash!==arena.usedFlash || msg.usedDistract!==arena.usedDistractCount)) return;
+              msg.usedFlash!==arena.usedFlash || msg.usedDistract!==arena.usedDistractCount)) return 'hazard-count';
           // 回答開始時には必ず視野狭窄・画像妨害を完全解除する
           cleanupAllHazards();
           if (arena.flashOn && msg.usedFlash === true) arena.usedFlash = true;
@@ -7448,19 +7460,21 @@
           updateArenaControlsUI();
           el.floorPhaseBadge.textContent = '👆 ボールが入っているコップをタッチ！';
           runFloorGuessCountdown(TIMER_PRESETS_MS[arena.timerCode], arena.runId, true);
-          return;
+          return true;
         }
 
         if (msg.t === 'GUESS' && arena.role === 'shuffler' && arena.phase === 'GUESSING') {
           const limit=TIMER_PRESETS_MS[arena.timerCode];
-          if (msg.pickedId>=arena.cupCount || msg.reactionMs>limit || (msg.isTimeout && msg.reactionMs!==limit)) return;
+          if (msg.pickedId>=arena.cupCount || msg.reactionMs>limit || (msg.isTimeout && msg.reactionMs!==limit)) return 'guess-bounds';
           sendLivePacket({t:'ANSWER_RESULT',pickedId:msg.pickedId,isTimeout:msg.isTimeout,reactionMs:msg.reactionMs,answer:arena.ballIdx});
           revealFloorBattleOutcome(msg.pickedId, msg.isTimeout, msg.reactionMs);
+          return true;
         } else if (msg.t==='ANSWER_RESULT' && arena.role==='guesser' && arena.phase==='ANSWER_SENT') {
           if (msg.answer>=arena.cupCount || (arena.live.v2 && (!arena.sentPick ||
-            ['pickedId','isTimeout','reactionMs'].some(k=>msg[k]!==arena.sentPick[k])))) return;
+            ['pickedId','isTimeout','reactionMs'].some(k=>msg[k]!==arena.sentPick[k])))) return 'answer-mismatch';
           for(const cup of arena.cups) {cup.hasBall=cup.id===msg.answer;if(cup.hasBall) cup.ballEl.innerHTML=createBallSVG("live_ball_"+arena.runId);}
           revealFloorBattleOutcome(msg.pickedId,msg.isTimeout,msg.reactionMs);
+          return true;
         }
       }
 
@@ -9008,6 +9022,31 @@
 
       el.floorStartMixBtn.addEventListener('click', beginFloorShuffle);
       el.floorFinishMixBtn.addEventListener('click', finishFloorShuffle);
+
+      // Some touch devices omit click on the first tap after a captured drag.
+      // Give native clicks priority. Never convert a scroll or cancelled drag.
+      for (const button of [el.triggerDistractBtn,el.triggerBlackoutBtn,byId('triggerFlashBtn'),el.floorFinishMixBtn]) {
+        let tap, fallback;
+        button.addEventListener('pointerdown',e=>{
+          tap=e.pointerType==='touch' && e.isPrimary && !button.disabled && arena.context==='live'
+            && arena.phase==='MIXING' && pausedAt===null
+            ? {id:e.pointerId,x:e.clientX,y:e.clientY,time:e.timeStamp,run:arena.runId} : null;
+        });
+        button.addEventListener('pointercancel',()=>{tap=null;});
+        button.addEventListener('pointerup',e=>{
+          const start=tap;
+          tap=null;
+          if (!start || start.id!==e.pointerId || e.timeStamp-start.time>500 ||
+              Math.hypot(e.clientX-start.x,e.clientY-start.y)>10 ||
+              !button.contains(document.elementFromPoint(e.clientX,e.clientY))) return;
+          clearTimeout(fallback);
+          fallback=setTimeout(()=>{
+            if (arena.runId===start.run && arena.phase==='MIXING' && pausedAt===null &&
+                !document.hidden && !button.disabled && button.getClientRects().length) button.click();
+          },100);
+        });
+        button.addEventListener('click',()=>clearTimeout(fallback),true);
+      }
 
       el.floorRemixBtn.addEventListener('click', () => {
         arena.runId++;

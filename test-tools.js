@@ -1,6 +1,6 @@
 // Only included in explicit CV_TEST_TOOLS builds. Authorization is checked
 // again inside every RPC, even after preview and first confirmation.
-async function initTestTools({uid,rpc,openPanel,byId,solo,updateBestBadges,primary,rankStorage,keys}) {
+async function initTestTools({uid,rpc,openPanel,byId,solo,updateBestBadges,primary,rankStorage,keys,enableTrace}) {
   const status=await rpc('cv_test_status');
   // CPU and diagnosis originally used browser-wide keys. Bind them to the
   // primary account so an alternate test tab cannot erase another user's best.
@@ -20,6 +20,7 @@ async function initTestTools({uid,rpc,openPanel,byId,solo,updateBestBadges,prima
     }
   }
   if (!status.developer) return;
+  if (sessionStorage.getItem('cv_net_debug')==='1') enableTrace(createPacketTrace());
 
   const names={
     ranked:'ランク戦のレート・戦績',history:'対戦履歴',boards:'ランキングと集計元',
@@ -179,4 +180,22 @@ async function initTestTools({uid,rpc,openPanel,byId,solo,updateBestBadges,prima
     };
     byId('testActions').append(button);
   }
+}
+
+// Never pass a packet or a live state object to the console. Only fixed
+// labels and counters are allowed, even when a peer sends arbitrary fields.
+function createPacketTrace() {
+  const known=new Set(['LINK','ROUND_START','NEXT_ROUND','SETUP_SYNC','HAZARD','FRAME',
+    'MIX_END','GUESS','ANSWER_RESULT','WELCOME','HELLO','REMATCH_REQ','REMATCH_START','PEER_LEFT']);
+  const number=n=>Number.isSafeInteger(n) ? n : null;
+  let next=0;
+  return (reason,msg,arena,link)=>{
+    if (reason!=='applied' && performance.now()<next) return;
+    next=performance.now()+250;
+    console.debug('[CV network]',{
+      reason, type:known.has(msg.t)?msg.t:'unknown', round:number(msg.round), seq:number(msg.seq),
+      current:arena.live.roundIndex, host:arena.live.isHost, phase:arena.phase,
+      received:link.received, applied:link.applied, pending:link.pending.size
+    });
+  };
 }
