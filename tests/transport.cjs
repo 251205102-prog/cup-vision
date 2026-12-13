@@ -49,3 +49,39 @@ test('concurrent tabs share signup and an existing session skips CAPTCHA',async(
   assert.equal((await api.authenticate(auth,'main','')).sessionError,'offline');
   assert.equal(calls,1);
 });
+
+test('only an ordered host transition admits the next round on the guest',()=>{
+  const guest={v2:true,connected:true,matchId:'current',roundIndex:1,isHost:false};
+  const link={received:4,applied:4};
+  const next={t:'NEXT_ROUND',game:'current',round:1,roundIndex:2,seq:5};
+  const guess={t:'GUESS',game:'current',round:2,seq:6,pickedId:1,reactionMs:420,isTimeout:false};
+  const reasons=[];
+  const accepts=m=>api.packet(m,guest,link,r=>reasons.push(r));
+  assert.ok(!accepts(guess));
+  assert.ok(!accepts({...guess,seq:5}));
+  assert.deepEqual(reasons,['wrong-round','wrong-round']);
+  assert.ok(!api.packet(next,{...guest,isHost:true},link));
+  for (const invalid of [{seq:4},{seq:6},{roundIndex:3},{game:'other'},{round:0},{round:2,roundIndex:3}])
+    assert.ok(!accepts({...next,...invalid}));
+  assert.ok(accepts(next));
+  guest.roundIndex=2;
+  link.received=link.applied=5;
+  assert.ok(!accepts(next));
+  assert.ok(!accepts({...next,seq:6}));
+  assert.ok(!accepts({...guess,t:'PEER_LEFT'}));
+  assert.ok(!accepts({...guess,seq:7}));
+  assert.equal(reasons.at(-1),'sequence-gap');
+  assert.ok(accepts(guess));
+});
+
+test('developer traces contain only protocol labels and counters',()=>{
+  const output=[];
+  const trace=runInNewContext(readFileSync('test-tools.js','utf8')+'\ncreatePacketTrace()',{
+    performance:{now:()=>500},console:{debug:(label,row)=>output.push(row)}
+  });
+  trace('invalid-fields',{t:'private-data',game:'private-data',seq:5,matchSecret:'private-data',
+    round:'private-data',token:'private-data'},{phase:'RESULT',live:{roundIndex:1,isHost:false}},
+    {pending:new Map([[1,'private-data']]),received:4,applied:4});
+  assert.deepEqual(JSON.parse(JSON.stringify(output)),[{reason:'invalid-fields',type:'unknown',seq:5,
+    round:null,current:1,host:false,phase:'RESULT',received:4,applied:4,pending:1}]);
+});

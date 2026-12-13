@@ -31,8 +31,11 @@ const CVIntegrity = (() => {
     }
     return check(msg,0) && JSON.stringify(msg).length<=4096;
   }
-  function packet(m,live,link) {
-    if (!bounded(m)) return false;
+  const actions=new Set(['ROUND_START','HAZARD','MIX_END','GUESS','ANSWER_RESULT','NEXT_ROUND']);
+  function packet(m,live,link,report) {
+    const reject=reason=>{report?.(reason);return false;};
+    if (!bounded(m)) return reject('format');
+    if (!actions.has(m.t) && m.seq!=null) return reject('unexpected-sequence');
     if (m.t==='HELLO') return !live.connected && live.isHost && text(m.name,48) && profile(m.profile);
     if (m.t==='REGISTRATION_FAILED') return !live.matchId && live.isRandomMatch;
     if (m.t==='WELCOME' || m.t==='REMATCH_START') {
@@ -47,13 +50,16 @@ const CVIntegrity = (() => {
       return (m.game===live.matchId || (!live.v2 && !m.game)) && (m.t==='PEER_LEFT' ||
         (live.matchFinished && profile(m.profile) && m.profile.userId===live.opponentId));
     }
-    if (m.game!==live.matchId) return false;
+    if (m.game!==live.matchId) return reject('wrong-match');
     if (m.t==='LINK') return int(m.probe,1,1e7) && int(m.ack,0,link.sent) &&
       int(m.echo,0,link.probe) && bool(m.paused) && bool(m.offline);
-    if (!int(m.round,1,4) || m.round<live.roundIndex) return false;
-    if (m.t==='FRAME' || m.t==='SETUP_SYNC') {
-      if (m.seq!=null || m.round!==live.roundIndex) return false;
-    } else if (!int(m.seq,1,1024) || m.seq!==link.received+1) return false;
+    // A future action can overtake NEXT_ROUND via the recovery channel.
+    // Its sender keeps it pending until we are actually in that round.
+    if (!int(m.round,1,4) || m.round!==live.roundIndex) return reject('wrong-round');
+    if (actions.has(m.t)) {
+      if (!int(m.seq,1,1024)) return reject('invalid-sequence');
+      if (m.seq!==link.received+1) return reject(m.seq<=link.received ? 'duplicate' : 'sequence-gap');
+    }
     switch(m.t) {
       case 'NEXT_ROUND': return !live.isHost && m.roundIndex===m.round+1 && m.roundIndex<=4;
       case 'SETUP_SYNC': case 'ROUND_START': {

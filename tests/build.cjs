@@ -20,6 +20,8 @@ test('Workers headers match actual scripts and a release after a test build is c
     build(flag);
     const html=read('index.html'), headers=read('_headers');
     assert.equal(html.includes('initTestTools'),!!flag);
+    assert.equal(html.includes('enableTrace:'),!!flag);
+    if(flag) assert.match(read('test-tools.js'),/cv_net_debug/);
     assert.equal(fs.existsSync(path.join(dist,'test-tools.js')),!!flag);
     assert.doesNotMatch(html,/<script[^>]*src="https?:/);
     assert.doesNotMatch(headers,/script-src[^;]*(unsafe-inline|unsafe-eval)/);
