@@ -406,7 +406,6 @@ dialog p { margin:12px 0 }
 #towerTrack .done { color:var(--accent); background:#ff782014 }
 #towerTrack .current { background:#ff792f; color:#241105 }
 #towerTrack .current:last-child { background:#ba3721; color:white }
-.tower-rules { display:flex; align-items:center; justify-content:space-between; gap:8px }
 .finish-label { font:700 11px/1.4 system-ui; color:#ffb780; letter-spacing:.04em }
 #peerFinish { color:var(--accent); font-size:12px }
 @media(max-width:540px) {
@@ -415,8 +414,8 @@ dialog p { margin:12px 0 }
   #vsSplashOverlay #vsRoleNotice { font-size:10px !important }
 }
 
-/* Radii are fractions of the long side. At 3:2, 18.67% of the half-width
-   equals 70% of the original inner stop (40% of the half-height). */
+/* Radii are fractions of the long side. At 3:2, 14.94% of the half-width
+   equals 56% of the original inner stop (40% of the half-height). */
 .tunnel-vision {
   --veil:3,5,10;
   position:absolute;
@@ -426,17 +425,19 @@ dialog p { margin:12px 0 }
   opacity:0;
   transform-origin:50% 50%;
   background:radial-gradient(circle farthest-side at 50% 50%,
-    rgba(var(--veil),.70) 0%, rgba(var(--veil),.73) 18.67%,
-    rgba(var(--veil),.80) 24%, rgba(var(--veil),.93) 35%,
-    rgba(var(--veil),.97) 41%, rgba(var(--veil),.985) 47%);
+    rgba(var(--veil),.80) 0%, rgba(var(--veil),.82) 14.94%,
+    rgba(var(--veil),.87) 20%, rgba(var(--veil),.94) 28%,
+    rgba(var(--veil),.97) 35%, rgba(var(--veil),.985) 47%);
 }
+.tunnel-vision.full-dark { background:rgb(var(--veil)) }
 .tunnel-vision.soft { --veil:23,26,33 }
 [data-theme=light] .tunnel-vision.soft { --veil:171,176,185 }
 #triggerBlackoutBtn { flex-wrap:wrap; justify-content:center; line-height:1.35 }
 #arenaBlackoutToggle,#triggerBlackoutBtn { overflow-wrap:anywhere; min-width:0 }
 @media(max-width:540px) {
   #floorSetupBar div:has(> #arenaFlashToggle) { grid-template-columns:repeat(2,minmax(0,1fr)) }
-  #arenaBlackoutToggle,#triggerBlackoutBtn { grid-column:1/-1; grid-row:1 }
+  #triggerBlackoutBtn { grid-column:1/-1; grid-row:1 }
+  #arenaBlackoutToggle,#arenaFullToggle { font-size:12px; padding:6px; min-height:44px }
 }
 
 #brandSlot { margin:0; min-width:0 }

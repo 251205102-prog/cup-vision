@@ -1265,10 +1265,11 @@
 
         <!-- 1人用 妨害オプション（初期設定OFF） -->
         <div class="subbox row-between">
-          <span style="font-size:12px; font-weight:700; color:var(--text-muted);">妨害オプション（初期OFF）：</span>
+          <span style="font-size:12px; font-weight:700; color:var(--text-muted);">妨害オプション（初期OFF）・視野狭窄と暗転はどちらか1回、発動時の正解で +200pt</span>
           <div style="display:flex; gap:6px; flex-wrap:wrap;">
             <button id="soloFlashToggle" class="btn-ghost" type="button">フラッシュ: OFF</button>
-            <button id="soloBlackoutToggle" class="btn-ghost" type="button">視野狭窄（TUNNEL VISION）1秒: OFF</button>
+            <button id="soloFullToggle" class="btn-ghost" type="button">ブラックアウト 0.35秒: OFF</button>
+            <button id="soloBlackoutToggle" class="btn-ghost" type="button">視野狭窄（TUNNEL VISION）1.2秒: OFF</button>
             <button id="soloDistractToggle" class="btn-ghost" type="button">🐱 特大画像妨害: OFF</button>
           </div>
         </div>
@@ -1281,13 +1282,12 @@
 
     <section id="towerMenu" class="card hidden">
       <h2 class="mode-title tower">VISION TOWER<img src="assets/tower.webp" alt=""></h2>
-      <p>コップを目で追い、3秒以内にボールを当てよう。ミスするとライフを1つ失い、同じ階の新しい問題に挑戦。5階ごとにボスが出現します。16階から視野狭窄（TUNNEL VISION）が1秒間発生します。</p>
+      <p>コップを目で追い、3秒以内にボールを当てよう。ミスするとライフを1つ失い、同じ階の新しい問題に挑戦。5階ごとにボスが出現します。16階から視野狭窄（TUNNEL VISION）が1.2秒間発生します。</p>
       <div id="towerBest" class="metrics"></div>
       <div id="towerNext" hidden></div>
       <button id="towerStart" class="btn-primary" disabled>ステージ1から挑戦</button>
       <small>オンライン接続が必要です。通信時間を含めて採点します。レートは変動しません。退出すると次回は1階からです。</small>
       <div class="row-between"><h3>全国ランキング</h3><button id="towerRefresh" class="btn-ghost">更新</button></div>
-      <label class="tower-rules">集計ルール<select id="towerRules"><option value="tunnel">現行・視野狭窄 1秒</option><option value="iris">視野狭窄 0.8秒</option><option value="current">完全暗転</option><option value="legacy">初期ルール</option></select></label>
       <small>新しい挑戦は現行ルールで集計します。最高記録と獲得済みスキンは引き継がれます。</small>
       <small>到達階、到達時の残りライフ、正解した問題の合計回答時間の順で比較します。</small>
       <div id="towerPlace" role="status"></div><ol id="towerBoard"></ol>
@@ -1572,9 +1572,10 @@
             </div>
 
             <div class="subbox" style="display:flex; flex-direction:column; justify-content:space-between; gap:6px;">
-              <span class="hud-label" style="font-weight:700;">妨害設定（使用時に加点）</span>
+              <span class="hud-label" style="font-weight:700;">使用時に加点 ・ 視野狭窄と暗転はどちらか1回</span>
               <div style="display:flex; gap:6px; flex-wrap:wrap;">
                 <button title="光刺激あり・1回" id="arenaFlashToggle" class="btn-ghost" type="button">フラッシュ: OFF</button>
+                <button id="arenaFullToggle" class="btn-ghost" type="button">ブラックアウト 0.35秒 +200: OFF</button>
                 <button id="arenaBlackoutToggle" class="btn-ghost" type="button" style="flex:1;">視野狭窄（TUNNEL VISION）+200: OFF</button>
                 <button id="arenaDistractToggle" class="btn-ghost" type="button" style="flex:1;">🐱 特大画像(2回/+50): OFF</button>
               </div>
@@ -1630,7 +1631,7 @@
         <div id="floorHazardTriggerBar" class="grid-2 hidden">
           <button id="triggerFlashBtn" class="hazard-trigger-btn" type="button">フラッシュ</button>
           <button id="triggerBlackoutBtn" class="hazard-trigger-btn" type="button">
-            <span>視野狭窄（TUNNEL VISION）1秒</span>
+            <span>視野狭窄（TUNNEL VISION）1.2秒</span>
             <span id="blackoutRemainBadge" class="hazard-count-pill">残り1回 (+200pt)</span>
             <div id="blackoutCooldownBar" class="cooldown-bar"></div>
           </button>
@@ -1708,7 +1709,7 @@
               <button id="copyFreehandUrlBtn" class="btn-ghost" type="button" style="flex-shrink:0;">📋 コピー</button>
             </div>
             <div id="localFileNotice" class="hidden" style="padding:10px; border-radius:10px; background:var(--surface); border:1px solid var(--border); font-size:12px; color:var(--text-muted);">
-              💡 <strong>Xでみんなに遊んでもらうには：</strong> 無料公開サイト（Netlify Dropなど）にこの <code>index.html</code> をアップしてからURLを作ると、世界中どこからでもスマホ・PCで開けます！
+              💡 <strong>Xでみんなに遊んでもらうには：</strong> Cloudflare Workers の公開ページで挑戦状のURLを作成し、共有してください。
             </div>
             <div class="cta-row">
               <a id="postFreehandXLink" class="btn-dark btn-link" href="#" target="_blank" rel="noopener noreferrer">𝕏 に挑戦状をポストする</a>
@@ -2003,6 +2004,7 @@
 
   <script src="ranks.js"></script>
   <script src="skins.js"></script>
+  <!-- TEST_TOOLS_SCRIPT -->
   <script src="tunnel.js"></script>
   <script src="tower.js"></script>
   <script src="motion.js"></script>
@@ -2046,7 +2048,7 @@
       const MAX_BLACKOUT_USES = 1;           // 視野狭窄は1ラウンド1回のみ
       const MAX_DISTRACT_USES = 2;           // 画像妨害は1ラウンド2回まで
       const FLASH = Object.freeze({ durationMs: 800, blurPx: 24, opacity: 0.97, points: 100 });
-      const BLACKOUT_DURATION_MS = TunnelVision.duration; // 既存の通信・録画形式の名称を維持
+      // blackoutOn / blackoutLeft are the shared slot. F5 header bit 7 selects full darkness.
       const BLACKOUT_COOLDOWN_MS = 1900;
       const DISTRACT_COOLDOWN_MS = 1600;
       const SETUP_LIMIT_MS = 15000;          // 難易度・配置設定の制限時間15秒
@@ -2410,9 +2412,9 @@
         animation.onfinish = () => overlay.remove();
       }
 
-      function triggerTunnel(layer, playSound = true, options) {
+      function triggerDarkness(layer, playSound = true, options) {
         if (playSound) SFX.blackout();
-        TunnelVision.play(layer,softFlash.checked,options);
+        TunnelVision.play(layer,softFlash.checked,options,scheduleHazardTimeout);
       }
 
       // 従来と同じ軌道・時間でコップより手前を横断（操作・当たり判定への影響ゼロ）
@@ -2627,7 +2629,7 @@
         const useV5 = !!(rec.flashOn || rec.blackoutOn || rec.distractOn || hzList.length > 0 || mixSec !== 9);
 
         const payload = [];
-        payload.push(((rec.cupCount - 3) & 0x03) | ((rec.ballIdx & 0x07) << 2) | ((rec.timerCode & 0x03) << 5));
+        payload.push(((rec.cupCount - 3) & 0x03) | ((rec.ballIdx & 0x07) << 2) | ((rec.timerCode & 0x03) << 5) | (rec.blackoutOn && rec.fullBlackout ? 128 : 0));
 
         for (let i = 0; i < rec.cupCount; i++) {
           payload.push(quantX(rec.startPos[i][0]), quantY(rec.startPos[i][1]));
@@ -2660,7 +2662,7 @@
             if (h.kind === 'flash') {
               payload.push(2, 0, 0);
             } else if (h.kind === 'blackout') {
-              payload.push(0, Math.max(30, Math.min(150, Math.round((h.durMs || BLACKOUT_DURATION_MS) / 10))), 0);
+              payload.push(0, Math.max(30, Math.min(150, Math.round((h.durMs || TunnelVision.time(rec)) / 10))), 0);
             } else {
               const b2 = 1 | (((h.itemIdx || 0) & 0x07) << 1) | ((h.dir ? 1 : 0) << 4);
               const b3 = Math.max(60, Math.min(210, Math.round((h.durMs || 1400) / 12)));
@@ -2822,6 +2824,7 @@
             msg,
             flashOn,
             blackoutOn,
+            fullBlackout: blackoutOn && !!(head & 128),
             distractOn,
             hazards
           };
@@ -3331,7 +3334,7 @@
         if (timeBonus > 0) parts.push(`時間${mixSec}s+${timeBonus}`);
         if (distractBonus > 0) parts.push(`画像×${usedDistract}+${distractBonus}`);
         if (flashBonus) parts.push(`フラッシュ+${flashBonus}`);
-        if (blackoutBonus > 0) parts.push(`視野狭窄+${blackoutBonus}`);
+        if (blackoutBonus > 0) parts.push(`${cfg.fullBlackout?'ブラックアウト':'視野狭窄'}+${blackoutBonus}`);
 
         return {
           base,
@@ -3782,7 +3785,7 @@
         mirrorOn: false,
 
         flashOn: false,
-        blackoutOn: false, // 初期設定OFF
+        blackoutOn: false, fullBlackout: false, // 初期設定OFF
         distractOn: false, // 初期設定OFF
         blackoutLeft: MAX_BLACKOUT_USES,
         distractLeft: MAX_DISTRACT_USES,
@@ -4037,6 +4040,7 @@
           mixDurationSec: arena.mixDurationSec,
           flashOn: arena.flashOn,
           blackoutOn: arena.blackoutOn,
+          fullBlackout: arena.fullBlackout,
           distractOn: arena.distractOn,
           usedFlash: arena.usedFlash,
           usedBlackout: arena.usedBlackoutCount,
@@ -4123,7 +4127,7 @@
         Object.assign(arena, {
           phase:'READY', role:'guesser', ballIdx:-1, cupCount:3, timerCode:0, mixDurationSec:5,
           usedFlash:false, usedBlackoutCount:0, usedDistractCount:0, lightBusyUntil:0,
-          flashOn:false, blackoutOn:false, distractOn:false
+          flashOn:false, blackoutOn:false, fullBlackout:false, distractOn:false
         });
         showFloorToast('', 'info');
         for (const box of [el.vsSplashOverlay,el.livePostRoundRow,el.liveDisconnectBox,el.urlBattleResultBox])
@@ -4339,7 +4343,8 @@
         arena.cupCount = plan.count;
         const steps = plan.moves.length + (isDaily ? 2 : 0);
         arena.mixDurationSec = Math.round(steps * plan.duration / 1000);
-        arena.blackoutOn = ['blackout','iris','tunnel'].includes(plan.hazard);
+        arena.fullBlackout = isCpu && plan.hazard==='full';
+        arena.blackoutOn = arena.fullBlackout || ['blackout','iris','tunnel'].includes(plan.hazard);
         arena.distractOn = plan.hazard === 'image' || plan.extraImage;
         arena.phase = 'REVEAL';
         buildArenaCups();
@@ -4381,7 +4386,7 @@
             plan.moves.push(...tail);
           }
           if (i === Math.floor(steps/2) && arena.blackoutOn) {
-            triggerTunnel(el.floorBlackoutLayer,true,{floor:arena.context==='tower' ? tower.floor() : undefined});
+            triggerDarkness(el.floorBlackoutLayer,true,{full:arena.fullBlackout,floor:arena.context==='tower' ? tower.floor() : undefined});
             arena.usedBlackoutCount++;
             if (isCpu) updateStakeBarUI(false);
           }
@@ -4467,6 +4472,7 @@
         flashBtn.classList.toggle('hidden', !arena.flashOn);
         flashBtn.disabled = arena.usedFlash || now < arena.lightBusyUntil;
         flashBtn.textContent = `フラッシュ 残り${arena.usedFlash ? 0 : 1}回 (+${FLASH.points}pt)`;
+        el.triggerBlackoutBtn.firstElementChild.textContent = TunnelVision.title(arena);
         el.triggerBlackoutBtn.classList.toggle('hidden', !arena.blackoutOn);
         el.triggerDistractBtn.classList.toggle('hidden', !arena.distractOn);
 
@@ -4508,7 +4514,7 @@
 
         const hzTags = [];
         if (arena.flashOn) hzTags.push('フラッシュ（光刺激あり）');
-        if (arena.blackoutOn) hzTags.push(TunnelVision.label+' 1秒');
+        if (arena.blackoutOn) hzTags.push(TunnelVision.title(arena));
         if (arena.distractOn) hzTags.push('🐱特大画像');
         if (hzTags.length > 0) {
           el.arenaHazardRulePill.textContent = `妨害ON: ${hzTags.join('・')}`;
@@ -4548,7 +4554,8 @@
         });
 
         styleHazardToggleBtn(document.getElementById('arenaFlashToggle'), arena.flashOn, `フラッシュ +${FLASH.points}`);
-        styleHazardToggleBtn(el.arenaBlackoutToggle, arena.blackoutOn, TunnelVision.label+' +200');
+        styleHazardToggleBtn(el.arenaBlackoutToggle, arena.blackoutOn && !arena.fullBlackout, TunnelVision.title({}) + " +200");
+        styleHazardToggleBtn(byId('arenaFullToggle'), arena.blackoutOn && arena.fullBlackout, TunnelVision.title({fullBlackout:true}) + " +200");
         styleHazardToggleBtn(el.arenaDistractToggle, arena.distractOn, '画像 +50');
 
         el.floorBallSlotGroup.innerHTML = '';
@@ -4608,6 +4615,7 @@
           mixDurationSec: arena.mixDurationSec,
           flashOn: arena.flashOn,
           blackoutOn: arena.blackoutOn,
+          fullBlackout: arena.fullBlackout,
           distractOn: arena.distractOn,
           setupRemainMs: remainMs,
           pos: arena.cups.map(c => [c.x, c.y])
@@ -4644,8 +4652,8 @@
         if (arena.phase !== 'MIXING' || arena.role !== 'shuffler' || !arena.blackoutOn) return;
         if (arena.blackoutLeft <= 0 || now < arena.lightBusyUntil || now < arena.blackoutCooldownUntil) return;
 
-        const durMs = BLACKOUT_DURATION_MS;
-        arena.lightKind = 'tunnel';
+        const durMs = TunnelVision.time(arena);
+        arena.lightKind = arena.fullBlackout ? 'full' : 'tunnel';
         arena.lightBusyUntil = now + durMs;
         arena.blackoutLeft--;
         arena.usedBlackoutCount++;
@@ -4656,13 +4664,13 @@
         // 混ぜる側本人の操作画面は暗転させず、相手モニターと当てる側画面のみ暗転させる
         SFX.blackout();
         SFX.stakeUp();
-        showFloorToast('相手の視野を1秒間狭めました！（正解ポイント +200pt）', 'info');
+        showFloorToast(TunnelVision.title(arena)+'（正解ポイント +200pt）', 'info');
         scheduleHazardTimeout(() => {
           if (arena.phase === 'MIXING') showFloorToast('', 'info');
         }, durMs);
 
         // Keep the monitor in sync even when opened halfway through the effect.
-        triggerTunnel(el.mirrorBlackoutLayer, false);
+        triggerDarkness(el.mirrorBlackoutLayer, false,{full:arena.fullBlackout});
 
         if (arena.context === 'live') {
           sendLivePacket({
@@ -4875,6 +4883,7 @@
             mixDurationSec: arena.mixDurationSec,
             flashOn: arena.flashOn,
             blackoutOn: arena.blackoutOn,
+            fullBlackout: arena.fullBlackout,
             distractOn: arena.distractOn,
             startPos: startSnapshot
           });
@@ -5055,6 +5064,7 @@
         arena.mixDurationSec = clampMixSec(challengeObj.mixDurationSec);
         arena.flashOn = !!challengeObj.flashOn;
         arena.blackoutOn = !!challengeObj.blackoutOn;
+        arena.fullBlackout = !!challengeObj.fullBlackout;
         arena.distractOn = !!challengeObj.distractOn;
         arena.usedFlash = false;
         arena.lightBusyUntil = 0;
@@ -5105,11 +5115,11 @@
                   triggerStageFlash(el.floorBlackoutLayer);
                 } else if (h.kind === 'blackout') {
                   if (arena.usedBlackoutCount || now < arena.lightBusyUntil) continue;
-                  const ms = TunnelVision.replayDuration(h,pendingHazards,SAMPLE_TICK_MS);
+                  const ms = TunnelVision.replayDuration(h,pendingHazards,SAMPLE_TICK_MS,TunnelVision.time(arena));
                   arena.lightBusyUntil = startT + h.tick*SAMPLE_TICK_MS + ms;
                   arena.usedBlackoutCount = Math.min(MAX_BLACKOUT_USES, arena.usedBlackoutCount + 1);
                   updateStakeBarUI(true);
-                  triggerTunnel(el.floorBlackoutLayer,true,{ms,elapsed:elapsed-h.tick*SAMPLE_TICK_MS});
+                  triggerDarkness(el.floorBlackoutLayer,true,{full:arena.fullBlackout,ms,elapsed:elapsed-h.tick*SAMPLE_TICK_MS});
                 } else {
                   arena.usedDistractCount = Math.min(MAX_DISTRACT_USES, arena.usedDistractCount + 1);
                   updateStakeBarUI(true);
@@ -5267,6 +5277,7 @@
           mixDurationSec: arena.mixDurationSec,
           flashOn: arena.flashOn,
           blackoutOn: arena.blackoutOn,
+          fullBlackout: arena.fullBlackout,
           distractOn: arena.distractOn,
           usedFlash: arena.usedFlash,
           usedBlackout: arena.usedBlackoutCount,
@@ -5295,7 +5306,7 @@
 
           const hzUsedParts = [];
           if (arena.usedFlash) hzUsedParts.push('フラッシュ×1');
-        if (arena.usedBlackoutCount > 0) hzUsedParts.push(`視野狭窄×${arena.usedBlackoutCount}`);
+          if (arena.usedBlackoutCount > 0) hzUsedParts.push(`${arena.fullBlackout?'ブラックアウト':'視野狭窄'}×${arena.usedBlackoutCount}`);
           if (arena.usedDistractCount > 0) hzUsedParts.push(`画像×${arena.usedDistractCount}`);
           const timerTxt = arena.timerCode === 2 ? '1.3s' : arena.timerCode === 1 ? '2.0s' : '3.0s';
 
@@ -6780,7 +6791,7 @@
       }
       const checkpointKey = 'cv_ranked_checkpoint_v2';
       const persistentKey=()=>checkpointKey+'_'+RankedService.profile.userId;
-      const roundFields = ['phase','role','mirrorOn','lightKind','cupCount','ballIdx','timerCode','mixDurationSec','flashOn','blackoutOn','distractOn','usedFlash','usedBlackoutCount','usedDistractCount','blackoutLeft','distractLeft'];
+      const roundFields = ['phase','role','mirrorOn','lightKind','cupCount','ballIdx','timerCode','mixDurationSec','flashOn','blackoutOn','fullBlackout','distractOn','usedFlash','usedBlackoutCount','usedDistractCount','blackoutLeft','distractLeft'];
       const matchFields = ['matchId','matchSecret','myName','oppName','isHost','firstShufflerIsHost','shufflerIsHost','roundIndex','myPoints','oppPoints','myWins','oppWins','roundHistory','opponentId','roomCode','isRandomMatch','supabaseRated','friendPresence'];
       const pickFields = (obj,keys) => Object.fromEntries(keys.map(k=>[k,obj[k]]));
       function checkpoint() {
@@ -6828,9 +6839,9 @@
         buildArenaCups(s.positions);
         arena.live.remoteTargets=arena.cups.map(c=>({x:c.x,y:c.y}));
         // Install the remaining animation before pauseLink freezes the game clock.
-        if (arena.phase==='MIXING' && s.light>0 && s.round.lightKind==='tunnel' && arena.usedBlackoutCount) {
-          triggerTunnel(arena.role==='guesser' ? el.floorBlackoutLayer : el.mirrorBlackoutLayer,
-            false,{elapsed:Math.max(0,BLACKOUT_DURATION_MS-s.light)});
+        if (arena.phase==='MIXING' && s.light>0 && ['tunnel','full'].includes(s.round.lightKind) && arena.usedBlackoutCount) {
+          triggerDarkness(arena.role==='guesser' ? el.floorBlackoutLayer : el.mirrorBlackoutLayer,
+            false,{full:arena.fullBlackout,elapsed:Math.max(0,TunnelVision.time(arena)-s.light)});
         }
         pauseLink();
         link.ownOffline = true;
@@ -7235,6 +7246,7 @@
           arena.mixDurationSec = clampMixSec(msg.mixDurationSec);
           arena.flashOn = !!msg.flashOn;
           arena.blackoutOn = !!msg.blackoutOn;
+          arena.fullBlackout = arena.blackoutOn && msg.fullBlackout===true;
           arena.distractOn = !!msg.distractOn;
           // タイマーリセット不正防止：残り時間は短縮方向の同期のみ許可（延長は一切しない）
           if (typeof msg.setupRemainMs === 'number' && arena.setupDeadlineMs > 0) {
@@ -7260,6 +7272,7 @@
           arena.mixDurationSec = clampMixSec(msg.mixDurationSec);
           arena.flashOn = !!msg.flashOn;
           arena.blackoutOn = !!msg.blackoutOn;
+          arena.fullBlackout = arena.blackoutOn && msg.fullBlackout===true;
           arena.distractOn = !!msg.distractOn;
           arena.usedFlash = false;
           arena.lightBusyUntil = 0;
@@ -7305,12 +7318,12 @@
             updateStakeBarUI(true);
             triggerStageFlash(el.floorBlackoutLayer);
           } else if (msg.kind === 'blackout' && arena.blackoutOn && gameNow() >= arena.lightBusyUntil && arena.usedBlackoutCount < MAX_BLACKOUT_USES) {
-            arena.lightKind = 'tunnel';
+            arena.lightKind = arena.fullBlackout ? 'full' : 'tunnel';
             arena.blackoutLeft = 0;
-            arena.lightBusyUntil = gameNow() + BLACKOUT_DURATION_MS;
+            arena.lightBusyUntil = gameNow() + TunnelVision.time(arena);
             arena.usedBlackoutCount++;
             updateStakeBarUI(true);
-            triggerTunnel(el.floorBlackoutLayer, true);
+            triggerDarkness(el.floorBlackoutLayer, true,{full:arena.fullBlackout});
           } else if (msg.kind === 'distract') {
             arena.usedDistractCount = typeof msg.usedDistract === 'number'
               ? Math.min(MAX_DISTRACT_USES, msg.usedDistract)
@@ -7473,7 +7486,7 @@
         arena.ballIdx = 1;
         arena.mixDurationSec = DEFAULT_MIX_SEC;
         arena.flashOn = false;
-        arena.blackoutOn = false;
+        arena.blackoutOn = arena.fullBlackout = false;
         arena.distractOn = false;
 
         if (arena.live.isRandomMatch && matchId) {
@@ -7583,7 +7596,7 @@
         mode: 'standard',
         phase: 'IDLE',
         flashOn: false,
-        blackoutOn: false,
+        blackoutOn: false, fullBlackout: false,
         distractOn: false,
         level: 1,
         score: 0,
@@ -7608,7 +7621,8 @@
         el.bestScoreNormalBadge.textContent = `通常ベスト: ${solo.highScoreNormal.toLocaleString()} pt`;
         el.bestScoreHazardBadge.textContent = `妨害ベスト: ${solo.highScoreHazard.toLocaleString()} pt`;
         styleHazardToggleBtn(document.getElementById('soloFlashToggle'), solo.flashOn, `フラッシュ（光刺激あり/+${FLASH.points}）`);
-        styleHazardToggleBtn(el.soloBlackoutToggle, solo.blackoutOn, TunnelVision.label+' 1秒');
+        styleHazardToggleBtn(el.soloBlackoutToggle, solo.blackoutOn && !solo.fullBlackout, TunnelVision.title({}));
+        styleHazardToggleBtn(byId('soloFullToggle'), solo.blackoutOn && solo.fullBlackout, TunnelVision.title({fullBlackout:true}));
         styleHazardToggleBtn(el.soloDistractToggle, solo.distractOn, '🐱 特大画像妨害');
       }
       updateBestBadges();
@@ -7670,21 +7684,23 @@
         let scheduledCount = 0;
         const totalMs = cfg.estShuffleMs;
 
+        cfg.usedDarkness = false;
         cfg.usedFlash = false;
         let blackoutEnd = 0;
-        // 視野狭窄：1ラウンド最大1回・効果時間1秒（回答開始前には確実に解除）
-        if (solo.blackoutOn && totalMs >= 1150) {
+        // 視野狭窄・ブラックアウトは共通で1回（回答開始前には確実に解除）
+        if (solo.blackoutOn && totalMs >= TunnelVision.time(solo)+200) {
           const chance1 = cfg.level === 1 ? 0.68 : 0.90;
           const count = Math.random() < chance1 ? MAX_BLACKOUT_USES : 0;
           if (count > 0) {
-            const durMs = BLACKOUT_DURATION_MS;
+            const durMs = TunnelVision.time(solo);
             const latestStart = Math.max(100, totalMs - durMs - 100);
             const fireAt = Math.max(100, Math.min(latestStart, Math.round(totalMs * (0.16 + Math.random() * 0.34))));
             blackoutEnd = fireAt + durMs;
             scheduledCount++;
             scheduleHazardTimeout(() => {
               if (myRun === solo.runId && solo.phase === 'SHUFFLE') {
-                triggerTunnel(el.soloBlackoutLayer, true);
+                cfg.usedDarkness = true;
+                triggerDarkness(el.soloBlackoutLayer, true,{full:solo.fullBlackout});
               }
             }, fireAt);
           }
@@ -7806,7 +7822,7 @@
 
         const hz = [];
         if (solo.flashOn) hz.push('フラッシュ');
-        if (solo.blackoutOn) hz.push('視野狭窄');
+        if (solo.blackoutOn) hz.push(TunnelVision.title(solo));
         if (solo.distractOn) hz.push('🐱');
         el.soloHazardActiveTag.textContent = hz.length ? `妨害${hz.join('')}` : '';
         el.soloHazardActiveTag.classList.toggle('hidden', hz.length === 0);
@@ -7969,9 +7985,9 @@
           const nowF = solo.combo >= GAME_SETTINGS.feverCombo;
           if (!prevF && nowF) SFX.jackpot(); else SFX.correct(nowF);
 
-          const hazardBonus = (solo.blackoutOn ? 25 : 0) + (solo.distractOn ? 20 : 0);
+          const hazardBonus = solo.distractOn ? 20 : 0;
           const base = 100 + cfg.level * 20 + hazardBonus + Math.round(Math.max(0, (cfg.answerLimitMs - reactionMs) / cfg.answerLimitMs) * 120) + (solo.combo - 1) * 20;
-          const gained = (nowF ? base * 2 : base) + (cfg.usedFlash ? FLASH.points : 0);
+          const gained = (nowF ? base * 2 : base) + (cfg.usedDarkness ? 200 : 0) + (cfg.usedFlash ? FLASH.points : 0);
           solo.score += gained;
           el.feedbackToast.style.backgroundColor = 'var(--success)';
           el.feedbackToast.textContent = nowF ? `🔥 FEVER正解！ +${gained} pt` : `✅ 正解！ +${gained} pt`;
@@ -8598,7 +8614,7 @@
 
         const hzNotes = [];
         if (ch.flashOn) hzNotes.push('フラッシュ（光刺激あり）');
-        if (ch.blackoutOn || (ch.hazards && ch.hazards.some(h => h.kind === 'blackout'))) hzNotes.push(TunnelVision.label+' 1秒');
+        if (ch.blackoutOn || (ch.hazards && ch.hazards.some(h => h.kind === 'blackout'))) hzNotes.push(TunnelVision.title(ch));
         if (ch.distractOn || (ch.hazards && ch.hazards.some(h => h.kind === 'distract'))) hzNotes.push('🐱特大画像妨害');
         if (hzNotes.length > 0) {
           el.introHazardNotice.textContent = `⚠️ 妨害ギミックあり（${hzNotes.join('・')}）`;
@@ -8766,10 +8782,12 @@
         solo.flashOn = !solo.flashOn;
         updateBestBadges();
       });
-      el.soloBlackoutToggle.addEventListener('click', () => {
-        solo.blackoutOn = !solo.blackoutOn;
-        updateBestBadges();
-      });
+      for (const [button,full] of [[el.soloBlackoutToggle,false],[byId('soloFullToggle'),true]]) {
+        button.onclick = () => {
+          TunnelVision.toggle(solo,full);
+          updateBestBadges();
+        };
+      }
       el.soloDistractToggle.addEventListener('click', () => {
         solo.distractOn = !solo.distractOn;
         updateBestBadges();
@@ -8781,12 +8799,14 @@
         updateArenaControlsUI();
         syncLiveSetupToPeer();
       });
-      el.arenaBlackoutToggle.addEventListener('click', () => {
-        if (arena.phase !== 'SETUP') return;
-        arena.blackoutOn = !arena.blackoutOn;
-        updateArenaControlsUI();
-        syncLiveSetupToPeer();
-      });
+      for (const [button,full] of [[el.arenaBlackoutToggle,false],[byId('arenaFullToggle'),true]]) {
+        button.onclick = () => {
+          if (arena.phase !== 'SETUP' || arena.role !== 'shuffler') return;
+          TunnelVision.toggle(arena,full);
+          updateArenaControlsUI();
+          syncLiveSetupToPeer();
+        };
+      }
       el.arenaDistractToggle.addEventListener('click', () => {
         if (arena.phase !== 'SETUP') return;
         arena.distractOn = !arena.distractOn;
@@ -8917,6 +8937,7 @@
           samples: arena.recSamples,
           flashOn: arena.flashOn,
           blackoutOn: arena.blackoutOn,
+          fullBlackout: arena.fullBlackout,
           distractOn: arena.distractOn,
           hazards: arena.recHazards,
           name: 'プレビュー',
@@ -8940,6 +8961,7 @@
           samples: arena.recSamples,
           flashOn: arena.flashOn,
           blackoutOn: arena.blackoutOn,
+          fullBlackout: arena.fullBlackout,
           distractOn: arena.distractOn,
           hazards: arena.recHazards,
           name,
@@ -9561,6 +9583,7 @@
         createCupSVG,buildXIntentUrl,gameNow,wait,SFX,chatNode,rpc:chatRpc});
       const rankReady = RankedService.init();
       rankReady.then(tower.load);
+      // TEST_TOOLS_INIT
       window.addEventListener('hashchange', checkStartupUrl);
       let starting = false;
       async function startFromLocation() {

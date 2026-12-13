@@ -58,7 +58,7 @@ const CupCPU = (() => {
     }
     return {
       count, start, moves, duration: Math.max(315, 910 - 48 * level),
-      hazard: level >= 7 ? 'blackout' : level >= 3 ? 'image' : '',
+      hazard: level >= 7 ? (level % 2 ? 'tunnel' : 'full') : level >= 3 ? 'image' : '',
       extraImage: level >= 11
     };
   }
