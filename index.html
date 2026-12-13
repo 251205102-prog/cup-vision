@@ -518,7 +518,7 @@
     }
 
     /* ============================================================
-       妨害エフェクトレイヤー（ブラックアウト ＆ 特大画像妨害）
+       妨害エフェクトレイヤー（視野狭窄 ＆ 特大画像妨害）
        ============================================================ */
     .distract-layer {
       position: absolute;
@@ -555,31 +555,6 @@
     #recoveryDialog { max-width:90vw; border:0; border-radius:16px; padding:24px; }
     #recoveryDialog::backdrop { background:#25272b; }
     .stage-flash { position:absolute; inset:0; background:white; opacity:0; z-index:821; pointer-events:none; }
-    .blackout-layer {
-      position: absolute;
-      inset: 0;
-      pointer-events: none !important;
-      user-select: none;
-      z-index: 820;
-      background: radial-gradient(circle at 50% 50%, #121110 0%, #070707 100%);
-      opacity: 0;
-      transition: none;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-    }
-
-    .blackout-layer.active { opacity: 0.985; }
-    .blackout-layer.instant-clear { transition: none !important; opacity: 0 !important; }
-
-    .blackout-watermark {
-      font-size: 13px;
-      font-weight: 800;
-      letter-spacing: 0.18em;
-      color: rgba(255, 255, 255, 0.22);
-      pointer-events: none;
-    }
-
     @keyframes critterStride {
       0%, 100% { transform: rotate(-4deg) scaleY(1); }
       50% { transform: rotate(4deg) scaleY(0.94); }
@@ -1154,6 +1129,15 @@
       <button>送信</button>
     </form>
   </dialog>
+  <dialog id="exitDialog" aria-labelledby="exitTitle" aria-describedby="exitWarning">
+    <h2 id="exitTitle">タイトルへ戻りますか？</h2>
+    <p id="exitWarning"></p>
+    <small>確認中もゲームの時間は進みます。</small>
+    <div class="grid-2">
+      <button id="exitCancel" type="button" class="btn-ghost" autofocus>キャンセル</button>
+      <button id="exitConfirm" type="button" class="btn-primary">退出する</button>
+    </div>
+  </dialog>
   <dialog id="recoveryDialog" aria-labelledby="recoveryTitle">
     <p id="recoveryRules" hidden>通信が切れると試合を一時停止します。再接続は1試合につき各プレイヤー1回、切断確定から15秒以内です。短い通信遅延は数えません。2回目の切断・猶予切れ・途中退出は敗北となり、退出側はレート−48・現在の連勝は0、不戦勝側は＋16です（レート上下限を除く）。</p><p id="recoveryCause"></p><p id="recoveryCount"></p>
     <h2 id="recoveryTitle">対戦を一時停止中</h2>
@@ -1162,7 +1146,7 @@
   </dialog>
   <header class="header">
     <div class="topbar">
-      <h1 class="brand"><svg viewBox="0 0 48 38" aria-hidden="true"><path fill="currentColor" d="M0 19 12 5 21 2 11 16 24 30 40 12 46 19 35 32 24 36 13 32Z"/><path d="M9 15 23 2 34 5 40 11 35 17 29 10 22 9 14 20Z" fill="currentColor"/><circle cx="24" cy="18" r="6" fill="currentColor"/></svg><span>CUP <em>VISION</em></span></h1>
+      <h1 id="brandSlot"><button type="button" id="brandHome" class="brand" aria-label="CUP VISION タイトルへ戻る"><svg viewBox="0 0 48 38" aria-hidden="true"><path fill="currentColor" d="M0 19 12 5 21 2 11 16 24 30 40 12 46 19 35 32 24 36 13 32Z"/><path d="M9 15 23 2 34 5 40 11 35 17 29 10 22 9 14 20Z" fill="currentColor"/><circle cx="24" cy="18" r="6" fill="currentColor"/></svg><span>CUP <em>VISION</em></span></button></h1>
       <nav class="social-nav" aria-label="メイン">
         <button id="navHome" aria-current="page"><i data-icon="home"></i>ホーム</button>
         <button id="openRanks"><i data-icon="cup"></i>ランキング</button>
@@ -1184,7 +1168,7 @@
     <label>デイリーは標準スキン<input id="standardDaily" type="checkbox" checked></label>
     <label>サウンド<input id="sounds" type="checkbox" checked></label>
     <label>光刺激を軽減<input type="checkbox" id="softFlash"></label>
-    <p>フラッシュ妨害でステージが一時的に明るくなります。「光刺激を軽減」で白い光を抑え、VISION TOWERの視野狭窄による明暗差も和らげます。</p>
+    <p>フラッシュ妨害でステージが一時的に明るくなります。「光刺激を軽減」で白い光を抑え、視野狭窄（TUNNEL VISION）による明暗差も和らげます。</p>
     <span id="homeSyncBadge" class="pill">レート同期準備中…</span>
   </dialog>
   <dialog id="tiers" aria-labelledby="tierHeading">
@@ -1284,7 +1268,7 @@
           <span style="font-size:12px; font-weight:700; color:var(--text-muted);">妨害オプション（初期OFF）：</span>
           <div style="display:flex; gap:6px; flex-wrap:wrap;">
             <button id="soloFlashToggle" class="btn-ghost" type="button">フラッシュ: OFF</button>
-            <button id="soloBlackoutToggle" class="btn-ghost" type="button">🌑 ブラックアウト(0.35秒): OFF</button>
+            <button id="soloBlackoutToggle" class="btn-ghost" type="button">視野狭窄（TUNNEL VISION）1秒: OFF</button>
             <button id="soloDistractToggle" class="btn-ghost" type="button">🐱 特大画像妨害: OFF</button>
           </div>
         </div>
@@ -1297,13 +1281,13 @@
 
     <section id="towerMenu" class="card hidden">
       <h2 class="mode-title tower">VISION TOWER<img src="assets/tower.webp" alt=""></h2>
-      <p>コップを目で追い、3秒以内にボールを当てよう。ミスするとライフを1つ失い、同じ階の新しい問題に挑戦。5階ごとにボスが出現します。16階からは一時的に視野が狭くなります。</p>
+      <p>コップを目で追い、3秒以内にボールを当てよう。ミスするとライフを1つ失い、同じ階の新しい問題に挑戦。5階ごとにボスが出現します。16階から視野狭窄（TUNNEL VISION）が1秒間発生します。</p>
       <div id="towerBest" class="metrics"></div>
       <div id="towerNext" hidden></div>
       <button id="towerStart" class="btn-primary" disabled>ステージ1から挑戦</button>
       <small>オンライン接続が必要です。通信時間を含めて採点します。レートは変動しません。退出すると次回は1階からです。</small>
       <div class="row-between"><h3>全国ランキング</h3><button id="towerRefresh" class="btn-ghost">更新</button></div>
-      <label class="tower-rules">集計ルール<select id="towerRules"><option value="iris">現行・視野狭窄</option><option value="current">前回・完全暗転</option><option value="legacy">初期ルール</option></select></label>
+      <label class="tower-rules">集計ルール<select id="towerRules"><option value="tunnel">現行・視野狭窄 1秒</option><option value="iris">視野狭窄 0.8秒</option><option value="current">完全暗転</option><option value="legacy">初期ルール</option></select></label>
       <small>新しい挑戦は現行ルールで集計します。最高記録と獲得済みスキンは引き継がれます。</small>
       <small>到達階、到達時の残りライフ、正解した問題の合計回答時間の順で比較します。</small>
       <div id="towerPlace" role="status"></div><ol id="towerBoard"></ol>
@@ -1591,7 +1575,7 @@
               <span class="hud-label" style="font-weight:700;">妨害設定（使用時に加点）</span>
               <div style="display:flex; gap:6px; flex-wrap:wrap;">
                 <button title="光刺激あり・1回" id="arenaFlashToggle" class="btn-ghost" type="button">フラッシュ: OFF</button>
-                <button id="arenaBlackoutToggle" class="btn-ghost" type="button" style="flex:1;">🌑 暗転(1回/+200): OFF</button>
+                <button id="arenaBlackoutToggle" class="btn-ghost" type="button" style="flex:1;">視野狭窄（TUNNEL VISION）+200: OFF</button>
                 <button id="arenaDistractToggle" class="btn-ghost" type="button" style="flex:1;">🐱 特大画像(2回/+50): OFF</button>
               </div>
             </div>
@@ -1616,7 +1600,7 @@
           <div id="floorCupsLayer" style="position:relative; width:100%; height:100%;"></div>
           <div id="floorHandGhost" class="hand-ghost hidden">🖐</div>
           <div id="floorDistractLayer" class="distract-layer"></div>
-          <div id="floorBlackoutLayer" class="blackout-layer"><span class="blackout-watermark">BLACKOUT 0.35s</span></div>
+          <div id="floorBlackoutLayer" class="tunnel-vision" aria-hidden="true"></div>
 
           <!-- ★ マッチング成立時のVSイントロ演出オーバーレイ（レート・連勝・炎称号表示） ★ -->
           <div id="vsSplashOverlay" class="vs-overlay hidden">
@@ -1646,7 +1630,7 @@
         <div id="floorHazardTriggerBar" class="grid-2 hidden">
           <button id="triggerFlashBtn" class="hazard-trigger-btn" type="button">フラッシュ</button>
           <button id="triggerBlackoutBtn" class="hazard-trigger-btn" type="button">
-            <span>🌑 ブラックアウト(0.35秒)</span>
+            <span>視野狭窄（TUNNEL VISION）1秒</span>
             <span id="blackoutRemainBadge" class="hazard-count-pill">残り1回 (+200pt)</span>
             <div id="blackoutCooldownBar" class="cooldown-bar"></div>
           </button>
@@ -1661,7 +1645,7 @@
         <!-- 相手画面リアルタイム見え方ミニモニター -->
         <div id="mirrorBox" class="subbox hidden" style="display:flex; flex-direction:column; gap:8px;">
           <div class="row-between" style="font-size:12px;">
-            <strong style="color:var(--accent);">📺 相手スマホ・PCからのリアルタイム見え方（画像妨害・0.35秒暗転・フラッシュも反映）</strong>
+            <strong style="color:var(--accent);">📺 相手の視界を確認（画像・視野狭窄・フラッシュも反映）</strong>
             <span style="color:var(--text-muted);">透視なし・60fps補間</span>
           </div>
           <div id="mirrorStage" class="floor-stage" style="max-width:320px; margin:0 auto; background:var(--surface);">
@@ -1669,7 +1653,7 @@
             <div id="mirrorCupsLayer" style="position:relative; width:100%; height:100%;"></div>
             <div id="mirrorHandGhost" class="hand-ghost hidden">🖐</div>
             <div id="mirrorDistractLayer" class="distract-layer"></div>
-            <div id="mirrorBlackoutLayer" class="blackout-layer"><span class="blackout-watermark">BLACKOUT</span></div>
+            <div id="mirrorBlackoutLayer" class="tunnel-vision" aria-hidden="true"></div>
           </div>
         </div>
 
@@ -1807,7 +1791,7 @@
           <div id="feedbackToast" class="stage-badge hidden"></div>
           <div id="cupsLayer" style="position:relative; width:100%; height:100%;"></div>
           <div id="soloDistractLayer" class="distract-layer"></div>
-          <div id="soloBlackoutLayer" class="blackout-layer"><span class="blackout-watermark">BLACKOUT</span></div>
+          <div id="soloBlackoutLayer" class="tunnel-vision" aria-hidden="true"></div>
         </div>
 
         <div>
@@ -2019,6 +2003,7 @@
 
   <script src="ranks.js"></script>
   <script src="skins.js"></script>
+  <script src="tunnel.js"></script>
   <script src="tower.js"></script>
   <script src="motion.js"></script>
   <script src="cpu.js"></script>
@@ -2058,10 +2043,10 @@
       const MAX_MIX_SEC = 15;
       const DEFAULT_MIX_SEC = Math.max(MIN_MIX_SEC, Math.min(MAX_MIX_SEC, Math.round(GAME_SETTINGS.defaultMixSec || 9)));
       const TIMER_PRESETS_MS = [3000, 2000, 1300];
-      const MAX_BLACKOUT_USES = 1;           // ブラックアウトは1ラウンド1回のみ
+      const MAX_BLACKOUT_USES = 1;           // 視野狭窄は1ラウンド1回のみ
       const MAX_DISTRACT_USES = 2;           // 画像妨害は1ラウンド2回まで
       const FLASH = Object.freeze({ durationMs: 800, blurPx: 24, opacity: 0.97, points: 100 });
-      const BLACKOUT_DURATION_MS = 350;     // ブラックアウト暗転時間は0.35秒間
+      const BLACKOUT_DURATION_MS = TunnelVision.duration; // 既存の通信・録画形式の名称を維持
       const BLACKOUT_COOLDOWN_MS = 1900;
       const DISTRACT_COOLDOWN_MS = 1600;
       const SETUP_LIMIT_MS = 15000;          // 難易度・配置設定の制限時間15秒
@@ -2388,18 +2373,10 @@
       function cleanupAllHazards() {
         for (const id of hazardRuntime.timers) clearGameTimeout(id);
         hazardRuntime.timers.clear();
-        document.querySelectorAll('.stage-flash, .tower-iris').forEach(node => node.remove());
+        document.querySelectorAll('.stage-flash').forEach(node => node.remove());
         hazardRuntime.rafTokens.clear();
 
-        ['soloBlackoutLayer', 'floorBlackoutLayer', 'mirrorBlackoutLayer'].forEach(id => {
-          const node = document.getElementById(id);
-          if (node) {
-            node.classList.add('instant-clear');
-            node.classList.remove('active');
-            void node.offsetWidth;
-            node.classList.remove('instant-clear');
-          }
-        });
+        document.querySelectorAll('.tunnel-vision.active').forEach(TunnelVision.clear);
 
         ['soloDistractLayer', 'floorDistractLayer', 'mirrorDistractLayer'].forEach(id => {
           const node = document.getElementById(id);
@@ -2418,6 +2395,8 @@
       };
 
       function triggerStageFlash(blackoutLayer) {
+        // A recording can start its flash on the very last frame of a tunnel.
+        TunnelVision.clear(blackoutLayer);
         const overlay = document.createElement('div');
         overlay.className = 'stage-flash';
         blackoutLayer.after(overlay);
@@ -2431,13 +2410,9 @@
         animation.onfinish = () => overlay.remove();
       }
 
-      function triggerStageBlackout(layerEl, playSound = true) {
-        if (!layerEl) return;
+      function triggerTunnel(layer, playSound = true, options) {
         if (playSound) SFX.blackout();
-        layerEl.classList.add('active');
-        scheduleHazardTimeout(() => {
-          layerEl.classList.remove('active');
-        }, BLACKOUT_DURATION_MS);
+        TunnelVision.play(layer,softFlash.checked,options);
       }
 
       // 従来と同じ軌道・時間でコップより手前を横断（操作・当たり判定への影響ゼロ）
@@ -3209,6 +3184,7 @@
       }
 
       function showOnlyScreen(target) {
+        if (target!==el.floorArenaScreen && target!==el.gameScreen) byId('exitDialog').close();
         cleanupAllHazards();
         if (target !== el.matchResultScreen) stopMatchConfetti();
         document.querySelector('.social-nav').hidden = target !== el.startScreen;
@@ -3355,7 +3331,7 @@
         if (timeBonus > 0) parts.push(`時間${mixSec}s+${timeBonus}`);
         if (distractBonus > 0) parts.push(`画像×${usedDistract}+${distractBonus}`);
         if (flashBonus) parts.push(`フラッシュ+${flashBonus}`);
-        if (blackoutBonus > 0) parts.push(`暗転+${blackoutBonus}`);
+        if (blackoutBonus > 0) parts.push(`視野狭窄+${blackoutBonus}`);
 
         return {
           base,
@@ -4147,7 +4123,7 @@
         Object.assign(arena, {
           phase:'READY', role:'guesser', ballIdx:-1, cupCount:3, timerCode:0, mixDurationSec:5,
           usedFlash:false, usedBlackoutCount:0, usedDistractCount:0, lightBusyUntil:0,
-          flashOn:false, blackoutOn:false, irisOn:false, distractOn:false
+          flashOn:false, blackoutOn:false, distractOn:false
         });
         showFloorToast('', 'info');
         for (const box of [el.vsSplashOverlay,el.livePostRoundRow,el.liveDisconnectBox,el.urlBattleResultBox])
@@ -4363,8 +4339,7 @@
         arena.cupCount = plan.count;
         const steps = plan.moves.length + (isDaily ? 2 : 0);
         arena.mixDurationSec = Math.round(steps * plan.duration / 1000);
-        arena.irisOn = arena.context === 'tower' && (plan.hazard === 'iris' || plan.hazard === 'blackout');
-        arena.blackoutOn = !arena.irisOn && plan.hazard === 'blackout';
+        arena.blackoutOn = ['blackout','iris','tunnel'].includes(plan.hazard);
         arena.distractOn = plan.hazard === 'image' || plan.extraImage;
         arena.phase = 'REVEAL';
         buildArenaCups();
@@ -4405,10 +4380,8 @@
             if (!tail) throw Error('daily_unavailable');
             plan.moves.push(...tail);
           }
-          if (i === Math.floor(steps/2) && arena.irisOn) {
-            tower.narrowView(softFlash.checked);
-          } else if (i === Math.floor(steps/2) && plan.hazard === 'blackout') {
-            triggerStageBlackout(el.floorBlackoutLayer);
+          if (i === Math.floor(steps/2) && arena.blackoutOn) {
+            triggerTunnel(el.floorBlackoutLayer,true,{floor:arena.context==='tower' ? tower.floor() : undefined});
             arena.usedBlackoutCount++;
             if (isCpu) updateStakeBarUI(false);
           }
@@ -4535,8 +4508,7 @@
 
         const hzTags = [];
         if (arena.flashOn) hzTags.push('フラッシュ（光刺激あり）');
-        if (arena.context==='tower' && arena.irisOn) hzTags.push('視野狭窄 0.8秒');
-        if (arena.blackoutOn) hzTags.push('🌑暗転0.35s');
+        if (arena.blackoutOn) hzTags.push(TunnelVision.label+' 1秒');
         if (arena.distractOn) hzTags.push('🐱特大画像');
         if (hzTags.length > 0) {
           el.arenaHazardRulePill.textContent = `妨害ON: ${hzTags.join('・')}`;
@@ -4576,7 +4548,7 @@
         });
 
         styleHazardToggleBtn(document.getElementById('arenaFlashToggle'), arena.flashOn, `フラッシュ +${FLASH.points}`);
-        styleHazardToggleBtn(el.arenaBlackoutToggle, arena.blackoutOn, '暗転0.35秒 +200');
+        styleHazardToggleBtn(el.arenaBlackoutToggle, arena.blackoutOn, TunnelVision.label+' +200');
         styleHazardToggleBtn(el.arenaDistractToggle, arena.distractOn, '画像 +50');
 
         el.floorBallSlotGroup.innerHTML = '';
@@ -4658,6 +4630,7 @@
         if (arena.phase !== 'MIXING' || arena.role !== 'shuffler' || !arena.flashOn ||
             arena.usedFlash || now < arena.lightBusyUntil) return;
         arena.usedFlash = true;
+        arena.lightKind = 'flash';
         arena.lightBusyUntil = now + FLASH.durationMs;
         updateHazardTriggerButtonsUI();
         updateStakeBarUI(true);
@@ -4672,6 +4645,7 @@
         if (arena.blackoutLeft <= 0 || now < arena.lightBusyUntil || now < arena.blackoutCooldownUntil) return;
 
         const durMs = BLACKOUT_DURATION_MS;
+        arena.lightKind = 'tunnel';
         arena.lightBusyUntil = now + durMs;
         arena.blackoutLeft--;
         arena.usedBlackoutCount++;
@@ -4682,14 +4656,13 @@
         // 混ぜる側本人の操作画面は暗転させず、相手モニターと当てる側画面のみ暗転させる
         SFX.blackout();
         SFX.stakeUp();
-        showFloorToast('🌑 相手画面を0.35秒ブラックアウト！（正解ポイント +200pt）', 'info');
+        showFloorToast('相手の視野を1秒間狭めました！（正解ポイント +200pt）', 'info');
         scheduleHazardTimeout(() => {
           if (arena.phase === 'MIXING') showFloorToast('', 'info');
         }, durMs);
 
-        if (arena.mirrorOn) {
-          triggerStageBlackout(el.mirrorBlackoutLayer, false);
-        }
+        // Keep the monitor in sync even when opened halfway through the effect.
+        triggerTunnel(el.mirrorBlackoutLayer, false);
 
         if (arena.context === 'live') {
           sendLivePacket({
@@ -4958,8 +4931,15 @@
           if (pausedAt !== null) return;
           if (arena.context === 'cpu') {
             const now = gameNow();
-            if (now >= Math.max(cpu.obscuredUntil,arena.lightBusyUntil))
-              cpu.tracker.observe(now,visiblePoints(anonymousCups()));
+            if (now < cpu.obscuredUntil) return;
+            let points = visiblePoints(anonymousCups());
+            if (now < arena.lightBusyUntil) {
+              if (arena.lightKind!=='tunnel') return;
+              // Keep only central observations at peak, widening during recovery.
+              const radius = TunnelVision.trackingRadius(LOGICAL_W,arena.lightBusyUntil-now);
+              points = points.filter(p=>Math.hypot(p.x-LOGICAL_W/2,p.y-CUP_LOGICAL_H/2-LOGICAL_H/2)<=radius);
+            }
+            if (points.length) cpu.tracker.observe(now,points);
             return;
           }
           arena.recCurrentTick++;
@@ -5031,7 +5011,7 @@
           arena.mixBackupTimerId = null;
         }
 
-        // 回答開始時には必ずブラックアウト・画像妨害を即座に解除する
+        // 回答開始時には必ず視野狭窄・画像妨害を即座に解除する
         cleanupAllHazards();
 
         arena.activePointers.clear();
@@ -5125,10 +5105,11 @@
                   triggerStageFlash(el.floorBlackoutLayer);
                 } else if (h.kind === 'blackout') {
                   if (arena.usedBlackoutCount || now < arena.lightBusyUntil) continue;
-                  arena.lightBusyUntil = now + BLACKOUT_DURATION_MS;
+                  const ms = TunnelVision.replayDuration(h,pendingHazards,SAMPLE_TICK_MS);
+                  arena.lightBusyUntil = startT + h.tick*SAMPLE_TICK_MS + ms;
                   arena.usedBlackoutCount = Math.min(MAX_BLACKOUT_USES, arena.usedBlackoutCount + 1);
                   updateStakeBarUI(true);
-                  triggerStageBlackout(el.floorBlackoutLayer, true);
+                  triggerTunnel(el.floorBlackoutLayer,true,{ms,elapsed:elapsed-h.tick*SAMPLE_TICK_MS});
                 } else {
                   arena.usedDistractCount = Math.min(MAX_DISTRACT_USES, arena.usedDistractCount + 1);
                   updateStakeBarUI(true);
@@ -5314,7 +5295,7 @@
 
           const hzUsedParts = [];
           if (arena.usedFlash) hzUsedParts.push('フラッシュ×1');
-        if (arena.usedBlackoutCount > 0) hzUsedParts.push(`暗転×${arena.usedBlackoutCount}`);
+        if (arena.usedBlackoutCount > 0) hzUsedParts.push(`視野狭窄×${arena.usedBlackoutCount}`);
           if (arena.usedDistractCount > 0) hzUsedParts.push(`画像×${arena.usedDistractCount}`);
           const timerTxt = arena.timerCode === 2 ? '1.3s' : arena.timerCode === 1 ? '2.0s' : '3.0s';
 
@@ -6675,7 +6656,8 @@
         document.getElementById('recoverySeconds').textContent = Math.ceil(graceMs/1000);
         document.getElementById('recoveryRules').hidden = !arena.live.isRandomMatch;
         document.getElementById('recoveryCause').textContent = !navigator.onLine ? 'この端末がオフラインです。' : '対戦相手との接続を確認しています。';
-        document.getElementById('recoveryDialog').showModal();
+        byId('exitDialog').close();
+        openPanel(byId('recoveryDialog'));
         writeTransport(probePacket());
       }
       // Equipment comes exclusively from the authenticated presence RPC. Never
@@ -6798,7 +6780,7 @@
       }
       const checkpointKey = 'cv_ranked_checkpoint_v2';
       const persistentKey=()=>checkpointKey+'_'+RankedService.profile.userId;
-      const roundFields = ['phase','role','cupCount','ballIdx','timerCode','mixDurationSec','flashOn','blackoutOn','distractOn','usedFlash','usedBlackoutCount','usedDistractCount','blackoutLeft','distractLeft'];
+      const roundFields = ['phase','role','mirrorOn','lightKind','cupCount','ballIdx','timerCode','mixDurationSec','flashOn','blackoutOn','distractOn','usedFlash','usedBlackoutCount','usedDistractCount','blackoutLeft','distractLeft'];
       const matchFields = ['matchId','matchSecret','myName','oppName','isHost','firstShufflerIsHost','shufflerIsHost','roundIndex','myPoints','oppPoints','myWins','oppWins','roundHistory','opponentId','roomCode','isRandomMatch','supabaseRated','friendPresence'];
       const pickFields = (obj,keys) => Object.fromEntries(keys.map(k=>[k,obj[k]]));
       function checkpoint() {
@@ -6845,6 +6827,11 @@
         setMatchFinishes(null);
         buildArenaCups(s.positions);
         arena.live.remoteTargets=arena.cups.map(c=>({x:c.x,y:c.y}));
+        // Install the remaining animation before pauseLink freezes the game clock.
+        if (arena.phase==='MIXING' && s.light>0 && s.round.lightKind==='tunnel' && arena.usedBlackoutCount) {
+          triggerTunnel(arena.role==='guesser' ? el.floorBlackoutLayer : el.mirrorBlackoutLayer,
+            false,{elapsed:Math.max(0,BLACKOUT_DURATION_MS-s.light)});
+        }
         pauseLink();
         link.ownOffline = true;
         link.started = s.savedAt;
@@ -7313,14 +7300,17 @@
         if (msg.t === 'HAZARD' && arena.role === 'guesser' && arena.phase === 'MIXING') {
           if (msg.kind === 'flash' && arena.flashOn && !arena.usedFlash && gameNow() >= arena.lightBusyUntil) {
             arena.usedFlash = true;
+            arena.lightKind = 'flash';
             arena.lightBusyUntil = gameNow() + FLASH.durationMs;
             updateStakeBarUI(true);
             triggerStageFlash(el.floorBlackoutLayer);
           } else if (msg.kind === 'blackout' && arena.blackoutOn && gameNow() >= arena.lightBusyUntil && arena.usedBlackoutCount < MAX_BLACKOUT_USES) {
+            arena.lightKind = 'tunnel';
+            arena.blackoutLeft = 0;
             arena.lightBusyUntil = gameNow() + BLACKOUT_DURATION_MS;
             arena.usedBlackoutCount++;
             updateStakeBarUI(true);
-            triggerStageBlackout(el.floorBlackoutLayer, true);
+            triggerTunnel(el.floorBlackoutLayer, true);
           } else if (msg.kind === 'distract') {
             arena.usedDistractCount = typeof msg.usedDistract === 'number'
               ? Math.min(MAX_DISTRACT_USES, msg.usedDistract)
@@ -7338,7 +7328,7 @@
         }
 
         if (msg.t === 'MIX_END' && arena.role === 'guesser') {
-          // 回答開始時には必ずブラックアウト・画像妨害を完全解除する
+          // 回答開始時には必ず視野狭窄・画像妨害を完全解除する
           cleanupAllHazards();
           if (arena.flashOn && msg.usedFlash === true) arena.usedFlash = true;
           if (typeof msg.usedBlackout === 'number') {
@@ -7618,7 +7608,7 @@
         el.bestScoreNormalBadge.textContent = `通常ベスト: ${solo.highScoreNormal.toLocaleString()} pt`;
         el.bestScoreHazardBadge.textContent = `妨害ベスト: ${solo.highScoreHazard.toLocaleString()} pt`;
         styleHazardToggleBtn(document.getElementById('soloFlashToggle'), solo.flashOn, `フラッシュ（光刺激あり/+${FLASH.points}）`);
-        styleHazardToggleBtn(el.soloBlackoutToggle, solo.blackoutOn, '🌑 ブラックアウト(0.35秒)');
+        styleHazardToggleBtn(el.soloBlackoutToggle, solo.blackoutOn, TunnelVision.label+' 1秒');
         styleHazardToggleBtn(el.soloDistractToggle, solo.distractOn, '🐱 特大画像妨害');
       }
       updateBestBadges();
@@ -7682,7 +7672,7 @@
 
         cfg.usedFlash = false;
         let blackoutEnd = 0;
-        // ブラックアウト：1ラウンド最大1回・暗転時間0.35秒（回答開始前には確実に解除）
+        // 視野狭窄：1ラウンド最大1回・効果時間1秒（回答開始前には確実に解除）
         if (solo.blackoutOn && totalMs >= 1150) {
           const chance1 = cfg.level === 1 ? 0.68 : 0.90;
           const count = Math.random() < chance1 ? MAX_BLACKOUT_USES : 0;
@@ -7694,7 +7684,7 @@
             scheduledCount++;
             scheduleHazardTimeout(() => {
               if (myRun === solo.runId && solo.phase === 'SHUFFLE') {
-                triggerStageBlackout(el.soloBlackoutLayer, true);
+                triggerTunnel(el.soloBlackoutLayer, true);
               }
             }, fireAt);
           }
@@ -7816,7 +7806,7 @@
 
         const hz = [];
         if (solo.flashOn) hz.push('フラッシュ');
-        if (solo.blackoutOn) hz.push('🌑');
+        if (solo.blackoutOn) hz.push('視野狭窄');
         if (solo.distractOn) hz.push('🐱');
         el.soloHazardActiveTag.textContent = hz.length ? `妨害${hz.join('')}` : '';
         el.soloHazardActiveTag.classList.toggle('hidden', hz.length === 0);
@@ -8608,7 +8598,7 @@
 
         const hzNotes = [];
         if (ch.flashOn) hzNotes.push('フラッシュ（光刺激あり）');
-        if (ch.blackoutOn || (ch.hazards && ch.hazards.some(h => h.kind === 'blackout'))) hzNotes.push('🌑ブラックアウト(0.35秒)');
+        if (ch.blackoutOn || (ch.hazards && ch.hazards.some(h => h.kind === 'blackout'))) hzNotes.push(TunnelVision.label+' 1秒');
         if (ch.distractOn || (ch.hazards && ch.hazards.some(h => h.kind === 'distract'))) hzNotes.push('🐱特大画像妨害');
         if (hzNotes.length > 0) {
           el.introHazardNotice.textContent = `⚠️ 妨害ギミックあり（${hzNotes.join('・')}）`;
@@ -8623,18 +8613,74 @@
         showOnlyScreen(el.challengeIntroScreen);
       }
 
-      async function returnToTitleScreen() {
-        if (arena.context === 'daily' && daily?.attempt === 1 && daily.answered < 10 &&
-            !el.floorArenaScreen.classList.contains('hidden') &&
-            !window.confirm('退出すると、本日の再挑戦は練習になります。退出しますか？')) return;
-        const inActiveRanked = arena.context === 'live'
-          && arena.live.connected
-          && arena.live.isRandomMatch
-          && !arena.live.matchFinished;
+      // Native modal dialogs make the rest of the page inert. Keep the same
+      // keyboard-accessible home control in the active panel, including chat.
+      const brandHome = byId('brandHome');
+      function openPanel(panel) {
+        if (panel.open) return;
+        // A recovery notice can take priority over settings during a match.
+        brandHome.closest('dialog')?.close();
+        panel.showModal();
+        panel.prepend(brandHome);
+        panel.addEventListener('close',()=>{
+          if (brandHome.parentNode===panel && !panel.open) byId('brandSlot').append(brandHome);
+        },{once:true});
+      }
 
+      const exitDialog = byId('exitDialog');
+      function exitWarning() {
+        if (!dailyMenu.classList.contains('hidden') && pendingStart && dailyStart.disabled)
+          return 'デイリーの開始を確認中です。退出すると本日のランキング挑戦を消費する場合があります。';
+        if (!el.gameScreen.classList.contains('hidden')) return '視覚診断を中断すると、今回の結果は保存されません。';
+        if (el.floorArenaScreen.classList.contains('hidden')) return '';
+        switch (arena.context) {
+          case 'live':
+            if (!arena.live.connected || arena.live.matchFinished) return '';
+            return arena.live.isRandomMatch
+              ? 'ランク戦の途中退出は即敗北です。−48RP（下限あり）となり、現在の連勝はリセットされます。復帰はできません。'
+              : 'フレンド対戦を途中退出すると敗北になります。レートは変わりません。';
+          case 'daily':
+            if (daily.answered===10) return '';
+            return daily.attempt===1
+              ? '今日のランキング挑戦は消費済みです。途中退出すると結果は登録されず、本日の再挑戦は練習になります。'
+              : 'デイリーの練習を終了します。本日のランキング記録は変わりません。';
+          case 'tower':
+            return '現在の挑戦は終了し、次回は1階からです。記録済みの最高到達階と獲得済みスキンは残ります。';
+          case 'cpu':
+            return cpu.practice ? 'CPUとの練習を終了します。' : 'CPU対戦を中断すると現在の連勝が途切れます。最高記録は残ります。';
+          case 'url_studio': return '挑戦状の作成を終了します。未保存の録画は失われます。';
+          case 'url_guesser': return arena.phase==='RESULT' ? '' : '挑戦状のプレイを中断します。';
+          default: return '';
+        }
+      }
+
+      function returnToTitleScreen() {
+        if (exitDialog.open) return;
+        const warning = exitWarning();
+        if (!warning) return leaveForTitle();
+        byId('exitWarning').textContent = warning;
+        // Keep the network heartbeat alive while the user decides.
+        exitDialog.showModal();
+      }
+      byId('exitCancel').onclick = () => exitDialog.close();
+      byId('exitConfirm').onclick = () => {
+        exitDialog.close();
+        leaveForTitle();
+      };
+      brandHome.onclick = returnToTitleScreen;
+
+      async function leaveForTitle() {
+        for (const panel of document.querySelectorAll('dialog[open]')) {
+          if (panel.id!=='recoveryDialog') panel.close();
+        }
+        if (!el.startScreen.classList.contains('hidden')) {
+          window.scrollTo(0,0);
+          return;
+        }
+        const inActiveRanked = arena.context === 'live' && arena.live.connected &&
+          arena.live.isRandomMatch && !arena.live.matchFinished;
         if (inActiveRanked) {
-          const ok = window.confirm('ランクマッチ対戦中です。途中退出すると敗北扱いとなりレート・連勝記録が変動します。退出しますか？');
-          if (!ok) return;
+          if (arena.live.leaving) return;
           arena.live.leaving=true;
           sessionStorage.removeItem(checkpointKey); localStorage.removeItem(persistentKey());
           sendLivePacket({ t: 'PEER_LEFT' });
@@ -8650,7 +8696,10 @@
           });
         }
 
-        sessionStorage.removeItem(checkpointKey); localStorage.removeItem(persistentKey());
+        if (arena.live.connected) {
+          sessionStorage.removeItem(checkpointKey);
+          localStorage.removeItem(persistentKey());
+        }
         solo.runId++;
         arena.runId++;
         clearArenaPhaseTimers();
@@ -9016,8 +9065,8 @@
       }
       document.querySelectorAll('[data-icon]').forEach(node => drawIcon(node,node.dataset.icon));
 
-      byId('settingsOpen').onclick = () => byId('settings').showModal();
-      byId('profileRank').onclick = () => byId('tiers').showModal();
+      byId('settingsOpen').onclick = () => openPanel(byId('settings'));
+      byId('profileRank').onclick = () => openPanel(byId('tiers'));
       for (const [i,[name,min]] of VisionRanks.tiers.entries()) {
         const next = VisionRanks.tiers[i+1];
         const row = chatNode('div','','row-between');
@@ -9128,7 +9177,7 @@
           if (request === rankRequest) own.textContent = '取得できませんでした。接続を確認して再度開いてください。';
         }
       }
-      document.getElementById('openRanks').onclick = () => { rankDialog.showModal(); refreshRanks(); };
+      document.getElementById('openRanks').onclick = () => { openPanel(rankDialog); refreshRanks(); };
       rankSort.onchange = refreshRanks;
       for (const input of [el.mmNameInput,el.liveNameInput]) {
         input.addEventListener('input',()=>{
@@ -9183,7 +9232,7 @@
         historyRows.replaceChildren();
         historyMore.hidden = false;
         document.getElementById('historyFilter').value='';
-        historyDialog.showModal();
+        openPanel(historyDialog);
         loadHistory();
       };
 
@@ -9446,10 +9495,9 @@
         if (follow) showLatest();
       }
 
-      async function openChat(peer) {
-        await rankReady;
+      function openChat(peer) {
         if (arena.context === 'live' && arena.live.connected && !arena.live.matchFinished) return;
-        chat.showModal();
+        openPanel(chat);
         selectChat(peer);
         sizeChat();
       }

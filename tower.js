@@ -123,7 +123,7 @@ function initTower({ready,arena,el,byId,showOnlyScreen,prepareChallengeRound,bui
     list.replaceChildren();
     place.textContent='ランキングを取得中…';
     try {
-      const boards = {iris:'cv_tower_iris_board',current:'cv_tower_current_board',legacy:'cv_tower_board'};
+      const boards = {tunnel:'cv_tower_tunnel_board',iris:'cv_tower_iris_board',current:'cv_tower_current_board',legacy:'cv_tower_board'};
       const board = await rpc(boards[rules.value]);
       if (version!==boardVersion) return;
       place.textContent='参加 '+board.participants+'人　あなたの順位 '+(board.mine ? board.mine+'位' : '—');
@@ -138,18 +138,6 @@ function initTower({ready,arena,el,byId,showOnlyScreen,prepareChallengeRound,bui
     } catch {
       if(version===boardVersion) place.textContent='ランキングを取得できませんでした。';
     }
-  }
-
-  // The gradient is centered on the stage. Only its scale and opacity animate.
-  function narrowView(reduced) {
-    const veil = document.createElement('div');
-    veil.className = reduced ? 'tower-iris soft' : 'tower-iris';
-    veil.setAttribute('aria-hidden','true');
-    el.floorStage.append(veil);
-    SFX.blackout();
-    const {frames,duration} = towerIrisAnimation(state.stage);
-    const animation = veil.animate(frames,{duration,fill:'both'});
-    animation.onfinish = () => veil.remove();
   }
 
   function clean() {
@@ -193,7 +181,7 @@ function initTower({ready,arena,el,byId,showOnlyScreen,prepareChallengeRound,bui
     el.floorPhaseBadge.textContent='ステージを準備中…';
     const sent=gameNow();
     try {
-      const plan=await request(state.question===1?'start_iris':'open');
+      const plan=await request(state.question===1?'start_tunnel':'open');
       if (run!==arena.runId) return;
       plan.answerAt=sent+1300+plan.moves.length*plan.duration;
       await playPattern(plan,run);
@@ -258,21 +246,6 @@ function initTower({ready,arena,el,byId,showOnlyScreen,prepareChallengeRound,bui
     question();
   };
   byId('towerRefresh').onclick=menu;
-  byId('towerOpen').onclick=byId('towerRanks').onclick=()=>{rules.value='iris';menu();};
-  return {finish,load,answer,clean,hud,narrowView};
-}
-
-// The aperture depends only on the floor. Its minimum size is reached at 40.
-function towerIrisAnimation(stage) {
-  const closeMs = 150, holdMs = 200, recoverMs = 450;
-  const duration = closeMs + holdMs + recoverMs;
-  const scale = 1 + Math.max(0,40-stage)/120;
-  const narrow = {transform:`scale(${scale})`,opacity:1};
-  const open = {transform:'scale(3.8)',opacity:0};
-  return {duration,frames:[
-    {...open,offset:0,easing:'ease-in-out'},
-    {...narrow,offset:closeMs/duration},
-    {...narrow,offset:(closeMs+holdMs)/duration,easing:'ease-in-out'},
-    {...open,offset:1}
-  ]};
+  byId('towerOpen').onclick=byId('towerRanks').onclick=()=>{rules.value='tunnel';menu();};
+  return {finish,load,answer,clean,hud,floor:()=>state.stage};
 }
