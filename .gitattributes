@@ -1,0 +1,2 @@
+# Preserve npm distribution bytes across checkouts (SHA-384 in index.html).
+vendor/*.js -text -whitespace linguist-vendored

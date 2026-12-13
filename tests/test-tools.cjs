@@ -23,6 +23,9 @@ test('test tools require both allowlists, bind approvals, isolate shared rows an
   await query("insert into cv_chat_messages(sender,recipient,body) values($1,$2,'hello')",[other,test]);
   await db.exec(sql('test_tools'));
   await db.exec(sql('test_tools'));
+  await db.exec(sql('security'));
+  await db.exec(sql('security'));
+  await db.exec(`set request.jwt.claims='{"session_id":"one"}'`);
   await query('insert into cv_test.developers values($1)',[dev]);
   await query('insert into cv_test.targets values($1)',[test]);
   const reset=(kind,scope='one',player=test,step='preview',token=null,phrase=null)=>
@@ -39,6 +42,9 @@ test('test tools require both allowlists, bind approvals, isolate shared rows an
   await assert.rejects(reset('all','all',test),/invalid_request/);
   const preview=await reset('chat');
   assert.equal(preview.counts.unread,1);
+  await db.exec(`set request.jwt.claims='{"session_id":"two"}'`);
+  await assert.rejects(reset('chat','one',test,'apply',preview.token),/expired_preview/);
+  await db.exec(`set request.jwt.claims='{"session_id":"one"}'`);
   await assert.rejects(reset('tower','one',test,'apply',preview.token),/preview_changed/);
   await reset('chat','one',test,'apply',preview.token);
   await assert.rejects(reset('chat','one',test,'apply',preview.token),/expired_preview/);
@@ -100,6 +106,10 @@ test('test tools require both allowlists, bind approvals, isolate shared rows an
   assert.equal(await value("count(*) from cv_daily_players where player=$1",[other]),1);
   assert.equal(await value("count(*) from cv_daily_players"),1);
   await db.exec(sql('disable_test_tools'));
+  await db.exec(sql('disable_test_tools'));
+  await db.exec(sql('security'));
+  assert.equal(await value('count(*) from cv_test.developers'),1);
+  assert.equal(await value('count(*) from cv_test.targets'),2);
   assert.equal(await value('count(*) from cv_test.audit'),4);
   await login(dev);
   await assert.rejects(reset('cpu'),/does not exist/);

@@ -11,8 +11,8 @@
   <meta property="og:type" content="website" />
   <meta name="twitter:card" content="summary_large_image" />
   <!-- インターネット越しのリアルタイムP2P対戦＆Supabaseランク戦績保存用（オフライン時は自動フォールバック） -->
-  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js" defer></script>
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js" defer></script>
+  <script src="vendor/peerjs-1.5.4.min.js" integrity="sha384-nlUQ8ZqCbvStErob+biJNzSgltf6urV3VGqhfIfzhmg9RXmpeRm76ELw0pYnKlTR" defer></script>
+  <script src="vendor/supabase-2.120.0.js" integrity="sha384-52qrr4g2otI6DO3GY9aVkrMvpcIQmZsUFXzMF3SqV/x7cWDxfdXmNBaNj1lio1MV" defer></script>
   <style>
     /* ============================================================
        デザイン設定（色を変えたいときはここを編集できます）
@@ -3432,6 +3432,7 @@
 
         applyServerProfile(row) {
           if (!row || typeof row !== 'object') return;
+          this.profileReceivedAt = Date.now();
           if (rankDialog.open) refreshRanks();
           if (row.user_id) this.profile.userId = String(row.user_id);
           if (row.display_name) { this.profile.displayName = String(row.display_name); rankStorage.setItem('cv_name',this.profile.displayName); }
@@ -3524,12 +3525,17 @@
             });
             this.sb = sb;
 
-            let { data: sessData } = await sb.auth.getSession();
+            const { data: sessData, error: sessionError } = await sb.auth.getSession();
+            if (sessionError) {
+              if (el.homeSyncBadge) el.homeSyncBadge.textContent = serverBusy(sessionError)
+                ? busyText : '認証を確認できませんでした。接続後に再読み込みしてください。';
+              return;
+            }
             let session = sessData ? sessData.session : null;
             if (!session) {
               const { data: anonData, error: anonErr } = await sb.auth.signInAnonymously();
               if (anonErr || !anonData || !anonData.session) {
-                if (el.homeSyncBadge) el.homeSyncBadge.textContent = '💾 戦績保存ON（匿名認証を有効化でクラウド同期）';
+                if (el.homeSyncBadge) el.homeSyncBadge.textContent = serverBusy(anonErr) ? busyText : '💾 戦績保存ON（匿名認証を有効化でクラウド同期）';
                 return;
               }
               session = anonData.session;
@@ -3541,7 +3547,7 @@
             });
 
             if (rpcErr || !profData) {
-              if (el.homeSyncBadge) el.homeSyncBadge.textContent = '💾 戦績保存ON（SQL適用でSupabase同期）';
+              if (el.homeSyncBadge) el.homeSyncBadge.textContent = serverBusy(rpcErr) ? busyText : '💾 戦績保存ON（SQL適用でSupabase同期）';
               return;
             }
 
@@ -3608,7 +3614,8 @@
           const summary = this.getPublicSummary(name);
           if (summary.sbAuth && arena.live.isRandomMatch) {
             try {
-              const { data } = await this.sb.rpc('cv_issue_ticket');
+              const { data,error } = await this.sb.rpc('cv_issue_ticket');
+              this.registrationBusy = serverBusy(error);
               summary.ticket = data;
             } catch {}
           }
@@ -3627,6 +3634,7 @@
                 p_ticket: oppProfile.ticket || null,
                 p_match_secret: matchSecret
               });
+              this.registrationBusy = serverBusy(error);
               if (!error && data && data.rated && data.match_id) {
                 return {
                   matchId: String(data.match_id),
@@ -4225,10 +4233,10 @@
           midnightTimer = setTimeout(() => {
             if (!dailyMenu.classList.contains('hidden')) loadDaily();
           }, board.rollover_ms + 100);
-        } catch {
+        } catch (error) {
           if (version !== boardVersion) return;
           dailyStart.textContent = 'オンライン接続が必要です';
-          status.textContent = '通信環境を確認してランキングを更新してください。';
+          status.textContent = serverBusy(error) ? busyText : '通信環境を確認してランキングを更新してください。';
         }
       }
 
@@ -4258,8 +4266,13 @@
           pendingStart = null;
           daily = {...info,id};
           nextDailyQuestion();
-        } catch {
+        } catch (error) {
           if (version === boardVersion) {
+            if (serverBusy(error)) {
+              byId('dailyStatus').textContent = busyText;
+              dailyStart.disabled = false;
+              return;
+            }
             await loadDaily();
             if (pendingStart) byId('dailyStatus').textContent = '開始を確認できませんでした。接続後に再試行してください。';
           }
@@ -5745,10 +5758,6 @@
             if (typeof window.Peer !== 'undefined') {
               clearInterval(timer);
               resolve(true);
-            } else if (checks === 10) {
-              const s = document.createElement('script');
-              s.src = 'https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js';
-              document.head.appendChild(s);
             } else if (checks >= 28) {
               clearInterval(timer);
               resolve(false);
@@ -6368,13 +6377,21 @@
         }
       }
 
+      let startingSearch = false;
       async function startRandomMatchmaking() {
+        if (startingSearch || mm.active) return;
+        startingSearch = true;
+        try { await beginRandomSearch(); } finally { startingSearch = false; }
+      }
+
+      async function beginRandomSearch() {
         await rankReady;
         if (RankedService.backend !== 'supabase') { alert('ランク戦には戦績サーバーへの接続が必要です。'); return; }
         const chosenName = el.mmNameInput.value.trim();
         await RankedService.retrySavedResults();
-        if (RankedService.backend === 'supabase') {
-          const { data } = await RankedService.sb.rpc('cv_ensure_profile', { p_name: null });
+        if (Date.now() - (RankedService.profileReceivedAt || 0) >= 3000) {
+          const { data,error } = await RankedService.sb.rpc('cv_ensure_profile', { p_name: null });
+          if (serverBusy(error)) { alert(busyText); return; }
           if (data) RankedService.applyServerProfile(data);
         }
         stopRandomMatchmaking(false);
@@ -7110,7 +7127,7 @@
         if (notify) writeTransport({t:'REGISTRATION_FAILED'});
         closeLiveConnections(false);
         openRandomMatchView(false);
-        alert('ランク戦をサーバーに登録できませんでした。通信を確認して再検索してください。');
+        alert(RankedService.registrationBusy ? busyText : 'ランク戦をサーバーに登録できませんでした。通信を確認して再検索してください。');
       }
 
       async function hostLaunchRematch() {
@@ -8731,7 +8748,7 @@
       el.openRandomMatchBtn.addEventListener('click', () => openRandomMatchView(false));
       el.startRandomSearchBtn.addEventListener('click', startRandomMatchmaking);
       el.openRandomSecondTabBtn.addEventListener('click', () => {
-        window.open(buildParamUrl('autosearch', '1'), '_blank');
+        window.open(buildParamUrl('autosearch', '1'), '_blank', 'noopener,noreferrer');
       });
       el.cancelRandomSearchBtn.addEventListener('click', () => {
         stopRandomMatchmaking(true);
@@ -8841,7 +8858,7 @@
 
       el.openSecondTabTestBtn.addEventListener('click', () => {
         if (el.liveInviteUrlInput.value) {
-          window.open(el.liveInviteUrlInput.value, '_blank');
+          window.open(el.liveInviteUrlInput.value, '_blank', 'noopener,noreferrer');
         }
       });
 
@@ -9170,6 +9187,22 @@
 
       const rankDialog = document.getElementById('rankDialog');
       const rankSort = document.getElementById('rankSort');
+      const busyText = 'アクセスが集中しています。1分ほど待ってから再度お試しください。';
+      const serverBusy = error => error?.code === 'PT429' || error?.message === 'cv_rate_limit' ||
+        error?.status === 429 || error?.status === 503;
+      // Coalesce identical concurrent reads only. Never cache game results or writes.
+      const reads = new Map();
+      function readOnce(name,args) {
+        const key = JSON.stringify([name,args]);
+        if (!reads.has(key)) {
+          const pending = Promise.resolve(RankedService.sb.rpc(name,args)).then(result=>{
+            if (serverBusy(result)) throw Error('cv_rate_limit');
+            return result;
+          });
+          reads.set(key, pending.finally(()=>reads.delete(key)));
+        }
+        return reads.get(key);
+      }
       let rankRequest = 0;
       async function refreshRanks() {
         const request = ++rankRequest;
@@ -9180,7 +9213,7 @@
         await rankReady;
         try {
           if (!RankedService.sb) throw new Error();
-          const { data, error } = await RankedService.sb.rpc('cv_leaderboard', { p_sort: rankSort.value });
+          const { data, error } = await readOnce('cv_leaderboard', { p_sort: rankSort.value });
           if (request !== rankRequest) return;
           if (error) throw error;
           const me = data.find(row => row.is_me);
@@ -9195,8 +9228,8 @@
             item.append(' ',VisionRanks.badge(row.rating),stats);
             list.append(item);
           }
-        } catch {
-          if (request === rankRequest) own.textContent = '取得できませんでした。接続を確認して再度開いてください。';
+        } catch (error) {
+          if (request === rankRequest) own.textContent = serverBusy(error) ? busyText : '取得できませんでした。接続を確認して再度開いてください。';
         }
       }
       document.getElementById('openRanks').onclick = () => { openPanel(rankDialog); refreshRanks(); };
@@ -9223,7 +9256,7 @@
         status.textContent = '読み込み中…';
         try {
           await rankReady;
-          const {data,error} = await RankedService.sb.rpc('cv_history_filtered',{p_offset:historyRows.children.length,p_result:document.getElementById('historyFilter').value});
+          const {data,error} = await readOnce('cv_history_filtered',{p_offset:historyRows.children.length,p_result:document.getElementById('historyFilter').value});
           if (request !== historyRequest) return;
           if (error) throw error;
           if(historyRows.children.length===0 && !document.getElementById('historyFilter').value){
@@ -9244,8 +9277,8 @@
           }
           status.textContent = historyRows.children.length ? '' : '確定したランク戦はまだありません。';
           historyMore.hidden = data.length <= 20;
-        } catch {
-          if (request === historyRequest) status.textContent = '履歴を取得できませんでした。接続後に再度お試しください。';
+        } catch (error) {
+          if (request === historyRequest) status.textContent = serverBusy(error) ? busyText : '履歴を取得できませんでした。接続後に再度お試しください。';
         } finally { if (request === historyRequest) historyMore.disabled = false; }
       }
       document.getElementById('historyFilter').onchange=()=>{historyRows.replaceChildren();loadHistory();};
@@ -9271,7 +9304,9 @@
       let refreshAgain = false;
 
       async function chatRpc(name, args = {}) {
-        const {data,error} = await RankedService.sb.rpc(name,args);
+        const {data,error,status} = await (['cv_daily_board','cv_tower_v5_board'].includes(name)
+          ? readOnce(name,args) : RankedService.sb.rpc(name,args));
+        if (serverBusy(error) || status===429 || status===503) throw Error('cv_rate_limit');
         if (error) throw Error(error.message);
         return data;
       }
@@ -9281,7 +9316,7 @@
         try { await action(); }
         catch (e) {
           if (current === thread && chat.open) {
-            chatStatus.textContent = String(e.message).includes('rate_limit')
+            chatStatus.textContent = serverBusy(e) ? busyText : String(e.message).includes('rate_limit')
               ? '連続送信は3秒空けてください。' : '通信または利用条件を確認してください。';
           }
         }
@@ -9429,11 +9464,16 @@
 
       async function refreshChat() {
         if (!chatActive() || document.hidden || RankedService.backend !== 'supabase') return;
+        if (Date.now()<chatRetryAt) return;
         if (refreshing) { refreshAgain = true; return; }
+        lastChatFetch = Date.now();
         refreshing = true;
         await chatAction(async () => {
           const current = thread;
-          const contacts = await chatRpc('cv_inbox');
+          const contacts = await chatRpc('cv_inbox').catch(error=>{
+            if (serverBusy(error)) chatRetryAt = Date.now()+60000;
+            throw error;
+          });
           renderInbox(contacts);
           if (!current || current !== thread || !chat.open) return;
           const contact = contacts.find(c => c.peer === current.peer);
@@ -9485,11 +9525,18 @@
         return chat.open || !el.startScreen.classList.contains('hidden');
       }
 
+      let chatConnected = false, chatTimer, lastChatFetch = 0, chatRetryAt = 0;
+      function queueChatRefresh() {
+        if (chatTimer) return;
+        chatTimer = setTimeout(()=>{ chatTimer = null; refreshChat(); },150);
+      }
+
       function syncChat() {
         const sb = RankedService.sb;
-        if (!chatActive()) {
+        if (!chatActive() || document.hidden) {
           if (channel) sb.removeChannel(channel);
           channel = null;
+          chatConnected = false;
           return;
         }
         if (RankedService.backend !== 'supabase') {
@@ -9500,13 +9547,16 @@
           const id = RankedService.profile.userId;
           const changes = {event:'*',schema:'public',table:'cv_chat_messages'};
           channel = sb.channel('cv-chat-' + makeRandomUuid());
-          channel.on('postgres_changes',{...changes,filter:'recipient=eq.'+id},refreshChat);
-          channel.on('postgres_changes',{...changes,filter:'sender=eq.'+id},refreshChat);
+          channel.on('postgres_changes',{...changes,filter:'recipient=eq.'+id},queueChatRefresh);
+          channel.on('postgres_changes',{...changes,filter:'sender=eq.'+id},queueChatRefresh);
+          const subscription = channel;
           channel.subscribe(status => {
-            if (status === 'SUBSCRIBED') refreshChat();
+            if (channel !== subscription) return;
+            chatConnected = status === 'SUBSCRIBED';
+            if (chatConnected) queueChatRefresh();
           });
         }
-        refreshChat();
+        queueChatRefresh();
       }
 
       function sizeChat() {
@@ -9575,12 +9625,14 @@
       new MutationObserver(syncChat).observe(el.startScreen,{attributes:true,attributeFilter:['class']});
       document.addEventListener('visibilitychange',syncChat);
       window.addEventListener('online',syncChat);
-      window.addEventListener('focus',refreshChat);
-      setInterval(refreshChat,15000);
+      window.addEventListener('focus',queueChatRefresh);
+      setInterval(()=>{
+        if (Date.now()-lastChatFetch >= (chatConnected ? 45000 : 15000)) refreshChat();
+      },5000);
 
       const tower = initTower({ready:()=>rankReady,arena,el,byId,showOnlyScreen,prepareChallengeRound,buildArenaCups,
         updateArenaControlsUI,playPattern,clearArenaPhaseTimers,makeRandomUuid,createBallSVG,
-        createCupSVG,buildXIntentUrl,gameNow,wait,SFX,chatNode,rpc:chatRpc});
+        createCupSVG,buildXIntentUrl,gameNow,wait,SFX,chatNode,busyText,serverBusy,rpc:chatRpc});
       const rankReady = RankedService.init();
       rankReady.then(tower.load);
       // TEST_TOOLS_INIT

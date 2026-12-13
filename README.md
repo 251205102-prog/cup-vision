@@ -1,8 +1,19 @@
 # CUP VISION
 
-## 更新手順
+公開先は [CUP VISION](https://cup-vision.unkn0wn-games.workers.dev/) です。
 
-1. 視野狭窄1秒版の `supabase_tunnel.sql` まで適用済みの環境では、更新版を配信する前に Supabase の SQL Editor で **`supabase_tower_v5.sql` を全文実行**します。旧版の環境は `supabase_tower_iris.sql` → `supabase_tunnel.sql` の不足分を先に適用します。新規構築は匿名認証を有効にして `supabase_setup.sql` のみを使います。テスト管理機能はどちらにも含みません。
+## セキュリティ更新（必須）
+
+**最初に [適用・確認・復旧手順](SECURITY.md) を確認してください。** 以下の旧版別手順は過去の差分です。v5 適用済みの既存環境ではゲーム用セットアップや過去の更新 SQL を再実行しません。
+
+1. SQL Editor で `supabase_security_check.sql` と `supabase_cron_check.sql` の結果を保存します。
+2. 現在の開発環境では登録を維持したまま更新版 `supabase_test_tools.sql` を実行し、`supabase_security.sql` → `supabase_cron_retention.sql` の順で適用します。管理機能のない環境ではテスト用 SQL を省きます。
+3. 最初の確認 SQL を再実行します。開発中は Workers ビルド変数 `CV_TEST_TOOLS=1` のままです。正式公開時だけ、無効化 SQL と通常ビルドの両方が必要です。
+4. 新規構築は匿名認証を有効化して `supabase_setup.sql` を実行した後、上記の手順に進んでください。
+
+## v5 までの更新手順
+
+1. 視野狭窄1秒版の `supabase_tunnel.sql` まで適用済みの環境では、更新版を配信する前に Supabase の SQL Editor で **`supabase_tower_v5.sql` を全文実行**します。旧版の環境は `supabase_tower_iris.sql` → `supabase_tunnel.sql` の不足分を先に適用します。新規構築は匿名認証を有効にして `supabase_setup.sql` と上記のセキュリティ更新を使います。テスト管理機能はどちらにも含みません。
 2. `select public.cv_tower_v5_board();` で新しい集計を確認します。初回挑戦までは参加者0人です。旧4世代の集計、進行中の旧版の挑戦、通算記録とスキンを保持します。
 3. 既存の Cloudflare Workers（Static Assets）を使います。GitHub のリポジトリは `251205102-prog/cup-vision`、Production branch は `main`、ルートでのビルドコマンドは `node build.cjs`、配信する静的ファイルは `dist/` です。Supabase・PeerJS の接続設定は従来通りです。
 4. デイリーの順位は日別のままです。新旧演出の混在を抑えるため、日本時間午前0時の問題更新に合わせた配信を推奨します。対戦を始める前に両端末で再読み込みしてください。
@@ -42,7 +53,7 @@ insert into cv_test.targets(player) values ('テスト対象の認証UUID') on c
 
 ### 正式公開前に無効化する
 
-対象端末でリセットの反映を確認してから、SQL Editor で **`supabase_disable_test_tools.sql`** を実行します。実行・確認用RPC、実行権限、登録一覧、保留中の確認を削除します。監査ログと履歴・チャットの非表示範囲は残ります。続いてビルド環境から `CV_TEST_TOOLS` を外して再ビルドします。`dist/test-tools.js` がなく、設定にも管理ボタンがないことを確認します。通常ビルドだけの環境では無効化SQLは不要です。
+対象端末でリセットの反映を確認してから、SQL Editor で **`supabase_disable_test_tools.sql`** を実行します。実行・確認用RPCとその権限を削除し、保留中の確認を失効させます。登録一覧、監査ログ、履歴・チャットの非表示範囲は残ります。続いてビルド環境から `CV_TEST_TOOLS` を外して再ビルドします。`dist/test-tools.js` がなく、設定にも管理ボタンがないことを確認します。通常ビルドでも確認 SQL で管理用 RPC が 0 件であることを確認してください。
 
 ## VISION TOWER の遊び方と記録
 
