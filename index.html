@@ -1225,6 +1225,7 @@
           <span class="mode-copy"><strong>コレクション</strong><small>スキンを確認・装備</small></span><i data-icon="chevron"></i>
         </button>
       </div>
+      <button id="opsOpen" class="btn-ghost" hidden>運営管理</button>
       <div class="invites">
         <button id="openFreehandUrlBtn"><i data-icon="send"></i>挑戦状を作る</button>
         <button id="toggleImportBtn" aria-expanded="false"><i data-icon="link"></i>URL・コードで参加</button>
@@ -4117,6 +4118,7 @@
           matchFinished:false, matchId:null, opponentId:null
         });
         cpuRound(1);
+        rankReady.then(()=>recordVisit(true));
       }
 
       function cpuRound(round) {
@@ -9758,6 +9760,38 @@
         createCupSVG,buildXIntentUrl,gameNow,wait,SFX,chatNode,busyText,serverBusy,rpc:chatRpc});
       const rankReady = RankedService.init();
       rankReady.then(tower.load);
+      // No gameplay waits on analytics. Only coarse categories leave the browser.
+      const opsEntry=byId('opsOpen');
+      let visitHour, cpuDay, operations;
+      async function recordVisit(cpu=false) {
+        if (RankedService.backend!=='supabase') return;
+        const hour=Math.floor(Date.now()/3600000)+9, day=Math.floor(hour/24);
+        if (cpu ? day===cpuDay : hour===visitHour) return;
+        if (cpu) cpuDay=day;
+        visitHour=hour;
+        try {
+          const agent=navigator.userAgent;
+          const device=/iPad|Tablet/i.test(agent) || (/Macintosh/.test(agent) && navigator.maxTouchPoints>1)
+            || (/Android/.test(agent) && !/Mobile/.test(agent)) ? 'tablet'
+            : /Mobile|iPhone/.test(agent) ? 'phone' : /Windows|Macintosh|Linux|CrOS/.test(agent) ? 'pc' : 'unknown';
+          const {data,error}=await RankedService.sb.rpc('cv_activity',{p_device:device,p_cpu:cpu});
+          if (!error) opsEntry.hidden=data?.admin!==true || data.id!==RankedService.profile.userId;
+        } catch {}
+      }
+      rankReady.then(()=>recordVisit());
+      document.addEventListener('visibilitychange',()=>{if(!document.hidden)recordVisit();});
+      opsEntry.onclick=async()=>{
+        if(opsEntry.hidden || opsEntry.disabled) return;
+        opsEntry.disabled=true;
+        try {
+          if (!operations) {
+            const module=await import('./operations.js');
+            operations=module.operations(RankedService.sb,opsEntry,RankedService.profile.userId);
+          }
+          if (!el.startScreen.classList.contains('hidden')) operations();
+        } catch { alert('運営画面を読み込めませんでした。再読み込みしてください。'); }
+        finally { opsEntry.disabled=false; }
+      };
       // TEST_TOOLS_INIT
       window.addEventListener('hashchange', checkStartupUrl);
       let starting = false;
