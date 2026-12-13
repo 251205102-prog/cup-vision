@@ -25,6 +25,7 @@ test('test tools require both allowlists, bind approvals, isolate shared rows an
   await db.exec(sql('test_tools'));
   await db.exec(sql('security'));
   await db.exec(sql('security'));
+  await db.exec(sql('integrity'));
   await db.exec(`set request.jwt.claims='{"session_id":"one"}'`);
   await query('insert into cv_test.developers values($1)',[dev]);
   await query('insert into cv_test.targets values($1)',[test]);
@@ -107,7 +108,7 @@ test('test tools require both allowlists, bind approvals, isolate shared rows an
   assert.equal(await value("count(*) from cv_daily_players"),1);
   await db.exec(sql('disable_test_tools'));
   await db.exec(sql('disable_test_tools'));
-  await db.exec(sql('security'));
+  await db.exec(sql('integrity'));
   assert.equal(await value('count(*) from cv_test.developers'),1);
   assert.equal(await value('count(*) from cv_test.targets'),2);
   assert.equal(await value('count(*) from cv_test.audit'),4);

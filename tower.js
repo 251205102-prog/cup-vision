@@ -165,7 +165,8 @@ function initTower({ready,arena,el,byId,showOnlyScreen,prepareChallengeRound,bui
   }
 
   function request(p_action,p_pick=null) {
-    return rpc('cv_tower_play',{p_run:state.id,p_question:state.question,p_action,p_pick});
+    return rpc('cv_challenge',{p_mode:'tower',p_run:state.id,p_question:state.question,p_action,p_pick,
+      p_nonce:['finish','answer'].includes(p_action)?state.nonce:null});
   }
 
   async function question() {
@@ -178,9 +179,10 @@ function initTower({ready,arena,el,byId,showOnlyScreen,prepareChallengeRound,bui
     el.floorPhaseBadge.textContent='ステージを準備中…';
     const sent=gameNow();
     try {
-      const plan=await request(state.question===1?'start_v5':'open');
+      const plan=await request(state.question===1?'start':'open');
       if (run!==arena.runId) return;
-      plan.answerAt=sent+1300+plan.moves.length*plan.duration;
+      state.nonce=plan.nonce;
+      plan.answerAt=sent+1300+(plan.moves.length+2)*plan.duration;
       await playPattern(plan,run);
     } catch (error) { failed(run,question,error); }
   }
@@ -244,5 +246,5 @@ function initTower({ready,arena,el,byId,showOnlyScreen,prepareChallengeRound,bui
   };
   byId('towerRefresh').onclick=menu;
   byId('towerOpen').onclick=byId('towerRanks').onclick=menu;
-  return {finish,load,answer,clean,hud,floor:()=>state.stage};
+  return {finish,load,answer,clean,hud,tail:()=>request('finish'),floor:()=>state.stage};
 }

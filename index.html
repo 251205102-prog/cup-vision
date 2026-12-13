@@ -2002,6 +2002,7 @@
     </section>
   </div>
 
+  <script src="integrity.js"></script>
   <script src="ranks.js"></script>
   <script src="skins.js"></script>
   <!-- TEST_TOOLS_SCRIPT -->
@@ -3217,6 +3218,8 @@
         }
       })();
 
+      const roundJournal=CVIntegrity.journal(rankStorage,args=>RankedService.sb.rpc('cv_rank_round',args));
+      const roundKey=id=>'cv_rounds_'+RankedService.profile.userId+'_'+id;
       const RANK_PROFILE_KEY = IS_AUTOSEARCH_TAB ? 'cup_vision_ranked_profile_v6_tab2' : 'cup_vision_ranked_profile_v6';
       const RANK_ACTIVE_KEY = IS_AUTOSEARCH_TAB ? 'cup_vision_active_match_v6_tab2' : 'cup_vision_active_match_v6';
       const RANK_SETTLED_KEY = IS_AUTOSEARCH_TAB ? 'cup_vision_settled_v6_tab2' : 'cup_vision_settled_v6';
@@ -3457,6 +3460,7 @@
             wins: this.profile.wins,
             losses: this.profile.losses,
             draws: this.profile.draws,
+            integrity: 2,
             sbAuth: this.backend === 'supabase'
           };
         },
@@ -3514,31 +3518,28 @@
           }
 
           try {
+            // Keep a legacy tab's signed-in account. New secondary tabs share
+            // a separate persistent session instead of signing up on every open.
+            const authStorage=IS_AUTOSEARCH_TAB && !rankStorage.getItem('sb-cupvision-tab2-auth')
+              ? window.localStorage : rankStorage;
             const sb = window.supabase.createClient(url, key, {
               auth: {
                 persistSession: true,
                 autoRefreshToken: true,
                 detectSessionInUrl: false,
-                storage: rankStorage,
+                storage: authStorage,
                 storageKey: IS_AUTOSEARCH_TAB ? 'sb-cupvision-tab2-auth' : 'sb-cupvision-main-auth'
               }
             });
             this.sb = sb;
 
-            const { data: sessData, error: sessionError } = await sb.auth.getSession();
-            if (sessionError) {
-              if (el.homeSyncBadge) el.homeSyncBadge.textContent = serverBusy(sessionError)
+            const {session,sessionError,signupError}=await CVIntegrity.authenticate(sb.auth,
+              IS_AUTOSEARCH_TAB?'secondary':'main', /* TURNSTILE_SITE_KEY */ "",authStorage)
+              .catch(sessionError=>({sessionError}));
+            if (sessionError || signupError || !session) {
+              if (el.homeSyncBadge) el.homeSyncBadge.textContent = serverBusy(sessionError || signupError)
                 ? busyText : '認証を確認できませんでした。接続後に再読み込みしてください。';
               return;
-            }
-            let session = sessData ? sessData.session : null;
-            if (!session) {
-              const { data: anonData, error: anonErr } = await sb.auth.signInAnonymously();
-              if (anonErr || !anonData || !anonData.session) {
-                if (el.homeSyncBadge) el.homeSyncBadge.textContent = serverBusy(anonErr) ? busyText : '💾 戦績保存ON（匿名認証を有効化でクラウド同期）';
-                return;
-              }
-              session = anonData.session;
             }
 
             const pendingName = rankStorage.getItem('cv_pending_name');
@@ -3603,9 +3604,13 @@
           try {
             for (const key of Object.keys(rankStorage).filter(key => key.startsWith(prefix))) {
               const saved = JSON.parse(rankStorage.getItem(key));
+              await roundJournal.flush(roundKey(saved.p_match_id));
               const { data } = await this.sb.rpc('cv_submit_ranked_result', saved);
               if (data?.settled) this.applyServerProfile(data.profile);
-              if (data?.settled || ['expired', 'disputed'].includes(data?.reason)) rankStorage.removeItem(key);
+              if (data?.settled || data?.rejected || ['expired', 'disputed'].includes(data?.reason)) {
+                roundJournal.clear(roundKey(saved.p_match_id));
+                rankStorage.removeItem(key);
+              }
             }
           } catch {}
         },
@@ -3629,7 +3634,7 @@
 
           if (this.backend === 'supabase' && this.sb && oppProfile && oppProfile.sbAuth && oppUserId && oppUserId !== this.profile.userId) {
             try {
-              const { data, error } = await this.sb.rpc('cv_start_ranked_match', {
+              const { data, error } = await this.sb.rpc(oppProfile.integrity===2?'cv_rank_open':'cv_start_ranked_match', {
                 p_opponent_id: oppUserId,
                 p_ticket: oppProfile.ticket || null,
                 p_match_secret: matchSecret
@@ -3637,6 +3642,7 @@
               this.registrationBusy = serverBusy(error);
               if (!error && data && data.rated && data.match_id) {
                 return {
+                  firstA: data.first_a,
                   matchId: String(data.match_id),
                   matchSecret,
                   supabaseRated: true,
@@ -3711,8 +3717,10 @@
                 const deadline = Date.now() + (opponentDisconnected ? 42000 : 12000);
                 do {
                   if (opponentDisconnected) await this.sb.rpc('cv_match_pulse', { p_match_id: matchId });
+                  if (!opponentDisconnected && !selfForfeit) await roundJournal.flush(roundKey(matchId));
                   const { data, error } = await this.sb.rpc('cv_submit_ranked_result', report);
-                  if (data?.settled || ['expired', 'disputed'].includes(data?.reason)) {
+                  if (data?.settled || data?.rejected || ['expired', 'disputed'].includes(data?.reason)) {
+                    roundJournal.clear(roundKey(matchId));
                     try { rankStorage.removeItem(key); } catch {}
                   }
                   if (data?.settled) {
@@ -3722,7 +3730,7 @@
                       delta: data.delta, streakBefore, status: data.status, winner: data.winner_id };
                   }
                   if (data?.reason === 'expired') return {...unchanged,voidMatch:true};
-                  if (selfForfeit || data?.reason === 'disputed') break;
+                  if (selfForfeit || data?.rejected || data?.reason === 'disputed') break;
                   if (error && error.code && !String(error.code).startsWith('PGRST')) break;
                   await new Promise(resolve => setTimeout(resolve, 1500));
                 } while (Date.now() < deadline);
@@ -4261,7 +4269,7 @@
         pendingStart ??= {p_run:makeRandomUuid(),p_day:dailyDate.max};
         const id = pendingStart.p_run;
         try {
-          const info = await chatRpc('cv_daily_start',pendingStart);
+          const info = await chatRpc('cv_challenge',{...pendingStart,p_mode:'daily',p_question:1,p_action:'start'});
           if (version !== boardVersion || dailyMenu.classList.contains('hidden')) return;
           pendingStart = null;
           daily = {...info,id};
@@ -4280,7 +4288,8 @@
       };
 
       function dailyStep(action,pick = null) {
-        return chatRpc('cv_daily_step',{
+        return chatRpc('cv_challenge',{
+          p_mode:'daily',p_day:daily.day,p_nonce:action==='open'?null:daily.nonce,
           p_run:daily.id,p_question:daily.answered+1,p_action:action,p_pick:pick
         });
       }
@@ -4310,6 +4319,7 @@
           if (run !== arena.runId) return;
           // Account for the open response and answer request in the visible timer.
           // The database alone decides the actual deadline and score.
+          daily.nonce=plan.nonce;
           plan.answerAt = sentAt + 1300 + (plan.moves.length+2)*plan.duration;
           plan.image = {itemIdx:0,dir:daily.answered%2,hPct:84,durMs:1050,vBias:1};
           await playPattern(plan,run);
@@ -4354,7 +4364,8 @@
         const isCpu = arena.context === 'cpu';
         const isDaily = arena.context === 'daily';
         arena.cupCount = plan.count;
-        const steps = plan.moves.length + (isDaily ? 2 : 0);
+        const split=isDaily || arena.context==='tower';
+        const steps = plan.moves.length + (split ? 2 : 0);
         arena.mixDurationSec = Math.round(steps * plan.duration / 1000);
         arena.fullBlackout = isCpu && plan.hazard==='full';
         arena.blackoutOn = arena.fullBlackout || ['blackout','iris','tunnel'].includes(plan.hazard);
@@ -4385,14 +4396,15 @@
         let ball = plan.start;
         let ending, carry = 0;
         for (let i=0; i<steps; i++) {
-          if (isDaily && i === steps-4) {
-            ending = dailyStep('finish').catch(async err => {
+          if (split && i === steps-4) {
+            const tailFetch=()=>isDaily?dailyStep('finish'):tower.tail();
+            ending = tailFetch().catch(async err => {
               if (err.message !== 'too_early') return null;
               await wait(50);
-              if (run === arena.runId) return dailyStep('finish').catch(() => null);
+              if (run === arena.runId) return tailFetch().catch(() => null);
             });
           }
-          if (isDaily && i === steps-2) {
+          if (split && i === steps-2) {
             const tail = await ending;
             if (run !== arena.runId) return;
             if (!tail) throw Error('daily_unavailable');
@@ -4887,6 +4899,8 @@
         const maxMixMs = clampMixSec(arena.mixDurationSec) * 1000;
 
         if (arena.context === 'live') {
+          if (arena.live.supabaseRated && arena.live.v2)
+            roundJournal.push(roundKey(arena.live.matchId),CVIntegrity.evidence(arena,arena.ballIdx));
           sendLivePacket({
             t: 'ROUND_START',
             roundIndex: arena.live.roundIndex,
@@ -5256,11 +5270,14 @@
         if (arena.context === 'tower') return tower.answer(isTimeout ? -1 : pickedId);
         if (arena.context === 'daily') return dailyAnswer(isTimeout ? -1 : pickedId);
         const limitMs = TIMER_PRESETS_MS[arena.timerCode];
-        const reactionMs = isTimeout ? limitMs : Math.round(gameNow() - arena.guessStartTime);
+        const elapsed=Math.max(0,Math.round(gameNow()-arena.guessStartTime));
+        if (arena.context==='live' && elapsed>limitMs) { isTimeout=true; pickedId=-1; }
+        const reactionMs = isTimeout ? limitMs : elapsed;
 
         if (arena.context === 'live') {
           arena.phase='ANSWER_SENT';
           clearArenaPhaseTimers();
+          arena.sentPick={pickedId,isTimeout,reactionMs};
           sendLivePacket({ t: 'GUESS', pickedId, isTimeout, reactionMs });
           return;
         }
@@ -5323,7 +5340,10 @@
           if (arena.usedDistractCount > 0) hzUsedParts.push(`画像×${arena.usedDistractCount}`);
           const timerTxt = arena.timerCode === 2 ? '1.3s' : arena.timerCode === 1 ? '2.0s' : '3.0s';
 
-          if (arena.live.supabaseRated && RankedService.sb) {
+          if (arena.context==='live' && arena.live.supabaseRated && arena.live.v2) {
+            roundJournal.push(roundKey(arena.live.matchId),CVIntegrity.evidence(arena,ballCup.id,
+              {pick:pickedId,ms:reactionMs}));
+          } else if (arena.context==='live' && arena.live.supabaseRated && RankedService.sb) {
             RankedService.sb.rpc('cv_round_score',{p_match:arena.live.matchId,p_round:arena.live.roundIndex,
               p_mine:arena.live.myPoints,p_theirs:arena.live.oppPoints}).then(()=>{},()=>{});
           }
@@ -5481,6 +5501,7 @@
       async function showMatchResultScreen({ forfeitWin = false, selfLost = false } = {}) {
         clearArenaPhaseTimers();
         cleanupAllHazards();
+        dropControl();
         sessionStorage.removeItem(checkpointKey); localStorage.removeItem(persistentKey());
         arena.live.matchFinished = true;
         arena.phase = 'MATCH_OVER';
@@ -5891,6 +5912,7 @@
 
         if (asHost) {
           activePeer.on('connection', conn => {
+            if (conn.peer!==partnerGamePeerId) { conn.close(); return; }
             attachDirectWebRtcConnHandlers(conn);
           });
         } else {
@@ -5974,7 +5996,7 @@
           const activePeer = mm.gamePeer;
           mm.gamePeer = null;
 
-          prepareDirectWebRtcMatchPeer(activePeer, true, null, mm.myName, partner.name, shufflerIsHost);
+          prepareDirectWebRtcMatchPeer(activePeer, true, partner.gamePeerId, mm.myName, partner.name, shufflerIsHost);
 
           el.mmStatusHeadline.textContent = `🎉 ${partner.name} さん（RATE ${partner.rating || ELO_INIT}）とマッチング成立！`;
           el.mmStatusSub.textContent = '自動的に全4ラウンド対戦アリーナへ移動しています…';
@@ -6045,7 +6067,7 @@
           let clientSid = '';
           conn.on('data', msg => {
             if (!mm.active || mm.matched || !msg || typeof msg !== 'object') return;
-            if (msg.t === 'MM_JOIN' && msg.selfId && msg.gamePeerId) {
+            if (msg.t === 'MM_JOIN' && CVIntegrity.candidate(msg,msg.selfId) && CVIntegrity.peer(msg.gamePeerId)) {
               clientSid = msg.selfId;
               const name = msg.name || 'チャレンジャー';
               const rating = Number(msg.rating) || ELO_INIT;
@@ -6140,11 +6162,11 @@
 
         conn.on('data', msg => {
           if (!mm.active || mm.matched || !msg || typeof msg !== 'object') return;
-          if (msg.t === 'MM_ROSTER' && Array.isArray(msg.list)) {
+          if (msg.t === 'MM_ROSTER' && Array.isArray(msg.list) && msg.list.length<=512) {
             clearWebRtcMmPeers();
             const now = Date.now();
             for (const entry of msg.list) {
-              if (entry && entry.selfId && entry.selfId !== mm.selfId) {
+              if (entry && CVIntegrity.candidate(entry,entry.selfId) && entry.selfId !== mm.selfId) {
                 mm.peers.set(entry.selfId, {
                   name: entry.name || 'チャレンジャー',
                   rating: Number(entry.rating) || ELO_INIT,
@@ -6170,7 +6192,7 @@
             mm.retryTimerId = setTimeout(() => {
               if (mm.active && !mm.matched) tryJoinOrHostPeerQueue();
             }, 140 + Math.floor(Math.random() * 240));
-          } else if (msg.t === 'MM_MATCH_WEBRTC' && msg.hostGamePeerId && !mm.matched) {
+          } else if (msg.t === 'MM_MATCH_WEBRTC' && CVIntegrity.pair(msg) && CVIntegrity.peer(msg.hostGamePeerId) && !mm.matched) {
             mm.matched = true;
             const activePeer = mm.gamePeer;
             mm.gamePeer = null;
@@ -6218,13 +6240,13 @@
           const topic = 'realtime:cupvision_mm_v6';
           let refSeq = 1;
           const joinedAt = mm.startTimeMs || Date.now();
-          const presenceState = {};
+          const presenceState = Object.create(null);
 
           const trySupabasePair = () => {
             if (!mm.active || mm.matched || !mm.gamePeer) return;
             const now = Date.now();
             const sbPeers = [...mm.peers.entries()]
-              .filter(([, v]) => v.via === 'supabase' && v.gamePeerId)
+              .filter(([, v]) => v.via === 'supabase' && CVIntegrity.peer(v.gamePeerId))
               .map(([sid, v]) => ({
                 selfId: sid,
                 name: v.name,
@@ -6251,7 +6273,7 @@
               const activePeer = mm.gamePeer;
               mm.gamePeer = null;
 
-              prepareDirectWebRtcMatchPeer(activePeer, true, null, mm.myName, bestOpp.name, shufflerIsHost);
+              prepareDirectWebRtcMatchPeer(activePeer, true, bestOpp.gamePeerId, mm.myName, bestOpp.name, shufflerIsHost);
               el.mmStatusHeadline.textContent = `🎉 ${bestOpp.name} さん（RATE ${bestOpp.rating}）とマッチング成立！`;
               SFX.jackpot();
 
@@ -6288,7 +6310,7 @@
             for (const key of Object.keys(stateObj)) {
               const metas = stateObj[key] && stateObj[key].metas;
               const m = Array.isArray(metas) ? metas[0] : null;
-              if (m && m.selfId && m.selfId !== mm.selfId) {
+              if (m && CVIntegrity.candidate(m,m.selfId) && CVIntegrity.peer(m.gamePeerId) && m.selfId !== mm.selfId) {
                 mm.peers.set(m.selfId, {
                   name: m.name || 'チャレンジャー',
                   rating: Number(m.rating) || ELO_INIT,
@@ -6327,8 +6349,10 @@
 
           ws.onmessage = ev => {
             if (!mm.active || mm.matched) return;
+            if (typeof ev.data!=='string' || ev.data.length>524288) return;
             let pkt;
             try { pkt = JSON.parse(ev.data); } catch { return; }
+            if (!pkt || typeof pkt!=='object') return;
             if (pkt.event === 'phx_reply' && pkt.ref === '1' && pkt.payload && pkt.payload.status === 'ok') {
               ws.send(JSON.stringify({
                 topic,
@@ -6359,7 +6383,7 @@
               syncPresenceMap(presenceState);
             } else if (pkt.event === 'broadcast' && pkt.payload && pkt.payload.event === 'MM_SB_PAIR') {
               const d = pkt.payload.payload;
-              if (d && d.guestSelfId === mm.selfId && !mm.matched && mm.gamePeer) {
+              if (d && d.guestSelfId === mm.selfId && CVIntegrity.pair(d) && CVIntegrity.peer(d.hostGamePeerId) && !mm.matched && mm.gamePeer) {
                 mm.matched = true;
                 const activePeer = mm.gamePeer;
                 mm.gamePeer = null;
@@ -6507,7 +6531,7 @@
             const msg = ev.data;
             if (!msg || typeof msg !== 'object') return;
 
-            if (msg.t === 'MM_BEAT' && msg.id && msg.id !== mm.selfId) {
+            if (msg.t === 'MM_BEAT' && CVIntegrity.candidate(msg,msg.id) && msg.id !== mm.selfId) {
               const isNew = !mm.peers.has(msg.id);
               const existing = mm.peers.get(msg.id);
               mm.peers.set(msg.id, {
@@ -6524,7 +6548,7 @@
             } else if (msg.t === 'MM_LEAVE' && msg.id) {
               mm.peers.delete(msg.id);
               refreshMmWaitingCountUI();
-            } else if (msg.t === 'MM_PAIR_BC' && msg.guestId === mm.selfId && !mm.matched) {
+            } else if (msg.t === 'MM_PAIR_BC' && msg.guestId === mm.selfId && CVIntegrity.pair(msg) && /^RM[A-Z2-9]{6}$/.test(msg.roomCode) && !mm.matched) {
               mm.matched = true;
               const oppName = msg.hostName || 'チャレンジャー';
               const hostRate = Number(msg.hostRating) || ELO_INIT;
@@ -6576,7 +6600,13 @@
       }
 
       // リアルタイム1対1対戦通信（フレンドルーム ＆ ランクマッチ共通）
+      let releaseControl;
+      function dropControl() {
+        releaseControl?.();
+        releaseControl=null;
+      }
       function closeLiveConnections(notifyPeer = true) {
+        dropControl();
         resumeClock();
         clearArenaPhaseTimers();
         cleanupAllHazards();
@@ -6648,6 +6678,8 @@
       const volatilePackets = new Set(['FRAME', 'SETUP_SYNC']);
       const controlPackets = new Set(['HELLO','WELCOME','PEER_LEFT','REMATCH_REQ','REMATCH_START']);
       function sendLivePacket(packet) {
+        if (['REMATCH_START','REMATCH_REQ','PEER_LEFT'].includes(packet.t) && arena.live.v2)
+          packet={...packet,game:arena.live.matchId};
         if (!arena.live.connected || !arena.live.matchId || controlPackets.has(packet.t)) {
           writeTransport(packet);
           return;
@@ -6797,7 +6829,8 @@
           if (data.status === 'expired') { endDisconnected(false); return; }
           if (data.status === 'forfeited') { endDisconnected(false); return; }
           const peer = data.peer;
-          if (!peer?.ping || peer.ping.probe <= state.lastRelayProbe) return;
+          if (!peer?.ping || !CVIntegrity.packet(peer.ping,arena.live,state) || peer.ping.t!=='LINK' ||
+              !Array.isArray(peer.actions) || peer.actions.length>32 || peer.ping.probe <= state.lastRelayProbe) return;
           state.lastRelayProbe = peer.ping.probe;
           state.relay = true;
           receivePacket(peer.ping, arena.live.transport, true);
@@ -6808,8 +6841,8 @@
       }
       const checkpointKey = 'cv_ranked_checkpoint_v2';
       const persistentKey=()=>checkpointKey+'_'+RankedService.profile.userId;
-      const roundFields = ['phase','role','mirrorOn','lightKind','cupCount','ballIdx','timerCode','mixDurationSec','flashOn','blackoutOn','fullBlackout','distractOn','usedFlash','usedBlackoutCount','usedDistractCount','blackoutLeft','distractLeft'];
-      const matchFields = ['matchId','matchSecret','myName','oppName','isHost','firstShufflerIsHost','shufflerIsHost','roundIndex','myPoints','oppPoints','myWins','oppWins','roundHistory','opponentId','roomCode','isRandomMatch','supabaseRated','friendPresence'];
+      const roundFields = ['sentPick','phase','role','mirrorOn','lightKind','cupCount','ballIdx','timerCode','mixDurationSec','flashOn','blackoutOn','fullBlackout','distractOn','usedFlash','usedBlackoutCount','usedDistractCount','blackoutLeft','distractLeft'];
+      const matchFields = ['v2','matchId','matchSecret','myName','oppName','isHost','firstShufflerIsHost','shufflerIsHost','roundIndex','myPoints','oppPoints','myWins','oppWins','roundHistory','opponentId','roomCode','isRandomMatch','supabaseRated','friendPresence'];
       const pickFields = (obj,keys) => Object.fromEntries(keys.map(k=>[k,obj[k]]));
       function checkpoint() {
         if (!arena.live.connected || !arena.live.matchId || arena.live.matchFinished || !arena.cups.length) return;
@@ -6837,6 +6870,19 @@
         const budget=s.budget-(Date.now()-s.savedAt);
         if(error) return false;
         if(data!=='active' || budget<=0) { sessionStorage.removeItem(checkpointKey); localStorage.removeItem(persistentKey()); return false; }
+        if (s.live.v2 && s.live.supabaseRated) {
+          const check=await RankedService.sb.rpc('cv_rank_identity',{p_match:s.live.matchId,p_secret:s.live.matchSecret,
+            p_peer:s.live.opponentId,p_host:s.live.isHost,p_first:s.live.firstShufflerIsHost});
+          if (check.data!==true) return false;
+          const release=await CVIntegrity.controller(roundKey(s.live.matchId));
+          if (!release) {
+            sessionStorage.removeItem(checkpointKey);
+            el.homeSyncBadge.textContent='別のタブで対戦中です。';
+            return true;
+          }
+          releaseControl=release;
+          roundJournal.flush(roundKey(s.live.matchId));
+        }
         Object.assign(arena,s.round,{context:'live'});
         if(arena.role==='guesser') arena.ballIdx=-1;
         Object.assign(arena.live,s.live,{connected:true,matchFinished:false,transport:s.transport});
@@ -6940,7 +6986,7 @@
       }
       function receivePacket(msg, via, relayed = false) {
         if (!msg || (arena.live.transport && via !== arena.live.transport)) return;
-        if (msg.game && msg.game !== arena.live.matchId) return;
+        if (!CVIntegrity.packet(msg,arena.live,link)) return;
         if (msg.t === 'LINK') {
           if (arena.live.connected && msg.game === arena.live.matchId) {
             if (!relayed && msg.echo > (link.lastEcho || 0) && pausedAt === null) link.relay = false;
@@ -6958,7 +7004,7 @@
           const current = link;
           current.delivery = (current.delivery || Promise.resolve()).then(async () => {
             if (current !== link || !arena.live.connected) return;
-            await onLivePacket(msg,via);
+            if (msg.round===arena.live.roundIndex) await onLivePacket(msg,via);
             current.applied=msg.seq;
             checkpoint();
           }).catch(console.error);
@@ -7120,6 +7166,11 @@
 
       async function validRegistration(msg) {
         if (!msg.supabaseRated || !RankedService.sb) return false;
+        if (msg.profile?.integrity===2) {
+          const {data}=await RankedService.sb.rpc('cv_rank_identity',{p_match:msg.matchId,p_secret:msg.matchSecret,
+            p_peer:msg.profile.userId,p_host:false,p_first:msg.firstShufflerIsHost});
+          return data===true;
+        }
         const {data} = await RankedService.sb.rpc('cv_my_match_state',{p_id:msg.matchId,p_secret:msg.matchSecret});
         return data === 'active';
       }
@@ -7142,14 +7193,14 @@
         }
         sendLivePacket({
           t: 'REMATCH_START',
-          firstShufflerIsHost,
+          firstShufflerIsHost: reg.firstA ?? firstShufflerIsHost,
           matchId: reg.matchId,
           matchSecret: reg.matchSecret,
           supabaseRated: reg.supabaseRated,
           profile: RankedService.getPublicSummary(arena.live.myName)
         });
         beginNewLiveMatch({
-          firstShufflerIsHost,
+          firstShufflerIsHost: reg.firstA ?? firstShufflerIsHost,
           matchId: reg.matchId,
           matchSecret: reg.matchSecret,
           supabaseRated: reg.supabaseRated,
@@ -7160,6 +7211,7 @@
       async function onLivePacket(msg, via) {
         if (!msg || typeof msg !== 'object') return;
         if (arena.live.transport && arena.live.transport !== via) return;
+        if (msg.round!=null && msg.round!==arena.live.roundIndex) return;
         if (msg.t === 'REGISTRATION_FAILED') return registrationFailed(false);
         if (msg.t === 'PEER_LEFT') {
           if (arena.live.supabaseRated && !arena.live.matchFinished) {
@@ -7187,7 +7239,7 @@
             t: 'WELCOME',
             name: arena.live.myName,
             profile: RankedService.getPublicSummary(arena.live.myName),
-            firstShufflerIsHost: arena.live.firstShufflerIsHost,
+            firstShufflerIsHost: reg.firstA ?? arena.live.firstShufflerIsHost,
             isRandomMatch: arena.live.isRandomMatch,
             matchId: reg.matchId,
             matchSecret: reg.matchSecret,
@@ -7195,7 +7247,7 @@
           });
 
           beginNewLiveMatch({
-            firstShufflerIsHost: arena.live.firstShufflerIsHost,
+            firstShufflerIsHost: reg.firstA ?? arena.live.firstShufflerIsHost,
             matchId: reg.matchId,
             matchSecret: reg.matchSecret,
             supabaseRated: reg.supabaseRated,
@@ -7300,6 +7352,13 @@
           showFloorToast('', 'info');
           el.livePostRoundRow.classList.add('hidden');
           el.liveDisconnectBox.classList.add('hidden');
+          // The viewer sends only the already displayed coordinates. Keep the
+          // pre-answer index out of JS state, checkpoints and the retry queue.
+          if (arena.live.v2 && arena.live.supabaseRated) {
+            RankedService.sb.rpc('cv_rank_round',{p_match:arena.live.matchId,p_secret:arena.live.matchSecret,
+              p_peer:arena.live.opponentId,p_round:msg.round,p_mixing:false,p_outcome:null,
+              p_plan:{positions:msg.startPos,origin:msg.revealPosition}}).then(()=>{},()=>{});
+          }
           buildArenaCups(msg.startPos);
           arena.live.remoteTargets = msg.startPos.map(p => ({ x: p[0], y: p[1], grabbed: false, vx: 0 }));
           updateArenaControlsUI();
@@ -7328,20 +7387,25 @@
         }
 
         if (msg.t === 'HAZARD' && arena.role === 'guesser' && arena.phase === 'MIXING') {
-          if (msg.kind === 'flash' && arena.flashOn && !arena.usedFlash && gameNow() >= arena.lightBusyUntil) {
+          // Delayed actions can arrive together. Count valid uses but never overlap their effects.
+          const lightReady=gameNow()>=arena.lightBusyUntil;
+          if (msg.kind === 'flash' && arena.flashOn && !arena.usedFlash) {
             arena.usedFlash = true;
+            if (!lightReady) return;
             arena.lightKind = 'flash';
             arena.lightBusyUntil = gameNow() + FLASH.durationMs;
             updateStakeBarUI(true);
             triggerStageFlash(el.floorBlackoutLayer);
-          } else if (msg.kind === 'blackout' && arena.blackoutOn && gameNow() >= arena.lightBusyUntil && arena.usedBlackoutCount < MAX_BLACKOUT_USES) {
+          } else if (msg.kind === 'blackout' && arena.blackoutOn && arena.usedBlackoutCount < MAX_BLACKOUT_USES) {
+            if (!lightReady) { arena.usedBlackoutCount++; return; }
             arena.lightKind = arena.fullBlackout ? 'full' : 'tunnel';
             arena.blackoutLeft = 0;
             arena.lightBusyUntil = gameNow() + TunnelVision.time(arena);
             arena.usedBlackoutCount++;
             updateStakeBarUI(true);
             triggerDarkness(el.floorBlackoutLayer, true,{full:arena.fullBlackout});
-          } else if (msg.kind === 'distract') {
+          } else if (msg.kind === 'distract' && arena.distractOn &&
+              msg.usedDistract===arena.usedDistractCount+1 && msg.itemIdx<DISTRACTION_GALLERY.length) {
             arena.usedDistractCount = typeof msg.usedDistract === 'number'
               ? Math.min(MAX_DISTRACT_USES, msg.usedDistract)
               : Math.min(MAX_DISTRACT_USES, arena.usedDistractCount + 1);
@@ -7351,13 +7415,17 @@
           return;
         }
 
-        if (msg.t === 'FRAME' && arena.role === 'guesser') {
+        if (msg.t === 'FRAME' && arena.role === 'guesser' && arena.phase==='MIXING' && msg.cups.length===arena.cupCount) {
           arena.live.remoteTargets = msg.cups.map(c => ({ x: c[0], y: c[1], grabbed: !!c[2], vx: c[3] || 0 }));
           if (msg.hand) arena.live.remoteHand = { x: msg.hand[0], y: msg.hand[1], active: !!msg.hand[2] };
           return;
         }
 
-        if (msg.t === 'MIX_END' && arena.role === 'guesser') {
+        if (msg.t === 'MIX_END' && arena.role === 'guesser' && arena.phase==='MIXING') {
+          if (msg.cups.length!==arena.cupCount || (msg.usedFlash && !arena.flashOn) ||
+              (msg.usedBlackout && !arena.blackoutOn) || (msg.usedDistract && !arena.distractOn)) return;
+          if (arena.live.v2 && (msg.usedBlackout!==arena.usedBlackoutCount ||
+              msg.usedFlash!==arena.usedFlash || msg.usedDistract!==arena.usedDistractCount)) return;
           // 回答開始時には必ず視野狭窄・画像妨害を完全解除する
           cleanupAllHazards();
           if (arena.flashOn && msg.usedFlash === true) arena.usedFlash = true;
@@ -7384,9 +7452,13 @@
         }
 
         if (msg.t === 'GUESS' && arena.role === 'shuffler' && arena.phase === 'GUESSING') {
+          const limit=TIMER_PRESETS_MS[arena.timerCode];
+          if (msg.pickedId>=arena.cupCount || msg.reactionMs>limit || (msg.isTimeout && msg.reactionMs!==limit)) return;
           sendLivePacket({t:'ANSWER_RESULT',pickedId:msg.pickedId,isTimeout:msg.isTimeout,reactionMs:msg.reactionMs,answer:arena.ballIdx});
           revealFloorBattleOutcome(msg.pickedId, msg.isTimeout, msg.reactionMs);
         } else if (msg.t==='ANSWER_RESULT' && arena.role==='guesser' && arena.phase==='ANSWER_SENT') {
+          if (msg.answer>=arena.cupCount || (arena.live.v2 && (!arena.sentPick ||
+            ['pickedId','isTimeout','reactionMs'].some(k=>msg[k]!==arena.sentPick[k])))) return;
           for(const cup of arena.cups) {cup.hasBall=cup.id===msg.answer;if(cup.hasBall) cup.ballEl.innerHTML=createBallSVG("live_ball_"+arena.runId);}
           revealFloorBattleOutcome(msg.pickedId,msg.isTimeout,msg.reactionMs);
         }
@@ -7495,6 +7567,16 @@
         arena.live.supabaseRated = !!supabaseRated;
         if (oppProfile) arena.live.oppProfile = oppProfile;
         arena.live.opponentId=oppProfile?.userId;
+        arena.live.v2=oppProfile?.integrity===2;
+        dropControl();
+        if (supabaseRated && arena.live.v2) {
+          const current=link;
+          CVIntegrity.controller(roundKey(matchId)).then(release=>{
+            if (link!==current || arena.live.matchFinished) { release?.(); return; }
+            if (!release) { closeLiveConnections(false); openRandomMatchView(false); return; }
+            releaseControl=release;
+          });
+        }
         arena.live.friendPresence = !supabaseRated && !!oppProfile?.sbAuth && RankedService.backend === 'supabase';
 
         // 新試合開始時は標準設定にリセット
@@ -7529,6 +7611,7 @@
 
         arena.context = 'live';
         arena.live.roundIndex = roundNum;
+        arena.sentPick=null;
         // R1: A混ぜ/B当て → R2: B混ぜ/A当て → R3: A混ぜ/B当て → R4: B混ぜ/A当て
         arena.live.shufflerIsHost = (roundNum % 2 === 1)
           ? arena.live.firstShufflerIsHost
@@ -9308,6 +9391,7 @@
           ? readOnce(name,args) : RankedService.sb.rpc(name,args));
         if (serverBusy(error) || status===429 || status===503) throw Error('cv_rate_limit');
         if (error) throw Error(error.message);
+        if (name==='cv_challenge' && data?.rejected) throw Error(data.reason);
         return data;
       }
 

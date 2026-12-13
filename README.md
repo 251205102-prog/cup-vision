@@ -2,9 +2,13 @@
 
 公開先は [CUP VISION](https://cup-vision.unkn0wn-games.workers.dev/) です。
 
-## セキュリティ更新（必須）
+## セキュリティ更新 第2弾（必須）
 
-**最初に [適用・確認・復旧手順](SECURITY.md) を確認してください。** 以下の旧版別手順は過去の差分です。v5 適用済みの既存環境ではゲーム用セットアップや過去の更新 SQL を再実行しません。
+**第1弾（PR #12）適用済みの環境では [第2弾の適用・確認・復旧手順](FAIR_PLAY.md) だけを使用します。** DB の互換更新、新しい静的ファイルの配信、確認後の旧方式の新規受付停止の順です。旧 SQL を再適用すると検証が外れるおそれがあります。
+
+### 新規構築・旧版からの更新のみ
+
+第1弾までの手順は [SECURITY.md](SECURITY.md) を参照し、完了後に上記の第2弾を適用してください。
 
 1. SQL Editor で `supabase_security_check.sql` と `supabase_cron_check.sql` の結果を保存します。
 2. 現在の開発環境では登録を維持したまま更新版 `supabase_test_tools.sql` を実行し、`supabase_security.sql` → `supabase_cron_retention.sql` の順で適用します。管理機能のない環境ではテスト用 SQL を省きます。
