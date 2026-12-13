@@ -17,6 +17,7 @@ create table if not exists cv_test.pending (
   actor uuid primary key, token uuid not null, expires timestamptz not null,
   snapshot jsonb not null, confirmed boolean not null
 );
+alter table cv_test.pending add column if not exists session_id text;
 create table if not exists cv_test.audit (
   id bigint generated always as identity primary key, performed_at timestamptz default clock_timestamp(),
   actor uuid not null, snapshot jsonb not null
@@ -127,6 +128,7 @@ create or replace function public.cv_test_reset(
 ) returns jsonb language plpgsql security definer set search_path=pg_catalog as $$
 declare
   uid uuid:=auth.uid();
+  sid text:=nullif(current_setting('request.jwt.claims',true),'')::jsonb->>'session_id';
   ids uuid[];
   people jsonb;
   counts jsonb:='{}';
@@ -146,7 +148,7 @@ declare
   cutoff timestamptz;
   chat_id bigint;
 begin
-  if uid is null or not exists(select from cv_test.developers where player=uid for share)
+  if uid is null or nullif(sid,'') is null or not exists(select from cv_test.developers where player=uid for share)
     then raise exception 'developer_required'; end if;
   if p_step is null or p_step not in ('preview','confirm','apply') or
      p_kind is null or p_kind not in ('ranked','history','boards','tower','daily','skins','cpu','vision','chat','all') or
@@ -158,7 +160,7 @@ begin
     where p_scope='all' or player=case when p_scope='self' then uid else p_player end;
   if ids is null then raise exception 'test_target_required'; end if;
   if p_step<>'preview' then
-    select * into pending from cv_test.pending where actor=uid and token=p_token
+    select * into pending from cv_test.pending where actor=uid and token=p_token and session_id=sid
       and expires>clock_timestamp() for update;
     if not found then raise exception 'expired_preview'; end if;
     if p_step='apply' and bulk and
@@ -224,10 +226,10 @@ begin
   snap:=jsonb_build_object('scope',p_scope,'kind',p_kind,'targets',people,'counts',counts,'bulk',bulk);
   if p_step<>'preview' and pending.snapshot is distinct from snap then raise exception 'preview_changed'; end if;
   if p_step<>'apply' then
-    insert into cv_test.pending(actor,token,expires,snapshot,confirmed)
-      values(uid,nonce,clock_timestamp()+interval '3 minutes',snap,p_step='confirm')
+    insert into cv_test.pending(actor,token,expires,snapshot,confirmed,session_id)
+      values(uid,nonce,clock_timestamp()+interval '3 minutes',snap,p_step='confirm',sid)
       on conflict(actor) do update set token=excluded.token,expires=excluded.expires,
-        snapshot=excluded.snapshot,confirmed=excluded.confirmed;
+        snapshot=excluded.snapshot,confirmed=excluded.confirmed,session_id=excluded.session_id;
     return snap || jsonb_build_object('token',nonce);
   end if;
 

@@ -1,0 +1,41 @@
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const {execFileSync}=require('node:child_process');
+const {createHash}=require('node:crypto');
+const fs=require('node:fs');
+const path=require('node:path');
+const os=require('node:os');
+
+test('Workers headers match actual scripts and a release after a test build is clean',t=>{
+  const cwd=fs.mkdtempSync(path.join(os.tmpdir(),'cv-build-'));
+  t.after(()=>fs.rmSync(cwd,{recursive:true,force:true}));
+  for(const file of ['assets','vendor',...fs.readdirSync('.').filter(n=>/\.(js|css|html)$/.test(n))]){
+    fs.cpSync(file,path.join(cwd,file),{recursive:true,filter:n=>!n.includes('node_modules')});
+  }
+  const build=flag=>execFileSync(process.execPath,[path.resolve('build.cjs')],{
+    cwd,env:{...process.env,CV_TEST_TOOLS:flag},stdio:'pipe'});
+  const dist=path.join(cwd,'dist');
+  const read=file=>fs.readFileSync(path.join(dist,file),'utf8');
+  for (const flag of ['1','']) {
+    build(flag);
+    const html=read('index.html'), headers=read('_headers');
+    assert.equal(html.includes('initTestTools'),!!flag);
+    assert.equal(fs.existsSync(path.join(dist,'test-tools.js')),!!flag);
+    assert.doesNotMatch(html,/<script[^>]*src="https?:/);
+    assert.doesNotMatch(headers,/script-src[^;]*(unsafe-inline|unsafe-eval)/);
+    assert.match(headers,/^\/\*\n  Content-Security-Policy:/);
+    for(const [,body] of html.matchAll(/<script>([\s\S]*?)<\/script>/g)){
+      const digest=createHash('sha256').update(body).digest('base64');
+      assert.ok(headers.includes("'sha256-"+digest+"'"));
+    }
+    for(const [,src] of html.matchAll(/<(?:script|link|img)\b[^>]*?(?:src|href)="([^"]+)"/gi)) read(src);
+    assert.equal(fs.readdirSync(dist,{recursive:true}).some(n=>/\.(sql|json|env|pem|key|map)$/i.test(n)),false);
+  }
+  const entry=path.join(cwd,'index.html');
+  const source=fs.readFileSync(entry,'utf8');
+  fs.writeFileSync(entry,source.replace(/supabaseAnonKey:.*$/m,"supabaseAnonKey: 'not-a-public-key'"));
+  assert.throws(()=>build(''),/publishable or anon key/);
+  fs.writeFileSync(entry,source);
+  fs.appendFileSync(path.join(cwd,'vendor','peerjs-1.5.4.min.js'),' ');
+  assert.throws(()=>build(''),/integrity mismatch/);
+});

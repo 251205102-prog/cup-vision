@@ -1,6 +1,6 @@
 function initTower({ready,arena,el,byId,showOnlyScreen,prepareChallengeRound,buildArenaCups,
   updateArenaControlsUI,playPattern,clearArenaPhaseTimers,makeRandomUuid,createBallSVG,
-  createCupSVG,buildXIntentUrl,gameNow,wait,SFX,chatNode,rpc}) {
+  createCupSVG,buildXIntentUrl,gameNow,wait,SFX,chatNode,busyText,serverBusy,rpc}) {
   const fair = byId('standardCups');
   const dailyStandard = byId('standardDaily');
   const previous = localStorage.getItem('cv_standard_cups');
@@ -52,8 +52,8 @@ function initTower({ready,arena,el,byId,showOnlyScreen,prepareChallengeRound,bui
       try {
         collection = await rpc('cv_collection',{p_equip:id});
         drawGrid();
-      } catch {
-        info.textContent = '装備できませんでした。再試行してください。';
+      } catch (error) {
+        info.textContent = serverBusy(error) ? busyText : '装備できませんでした。再試行してください。';
         equip.disabled = false;
       } finally {
         grid.inert = false;
@@ -132,8 +132,8 @@ function initTower({ready,arena,el,byId,showOnlyScreen,prepareChallengeRound,bui
           chatNode('span',(row.ms/1000).toFixed(3)+'秒'));
         list.append(li);
       }
-    } catch {
-      if(version===boardVersion) place.textContent='ランキングを取得できませんでした。';
+    } catch (error) {
+      if(version===boardVersion) place.textContent=serverBusy(error) ? busyText : 'ランキングを取得できませんでした。';
     }
   }
 
@@ -157,9 +157,9 @@ function initTower({ready,arena,el,byId,showOnlyScreen,prepareChallengeRound,bui
       '　最高 '+state.best+'階　'+state.streak+'連続正解';
   }
 
-  function failed(run,action) {
+  function failed(run,action,error) {
     if (run!==arena.runId) return;
-    el.floorPhaseBadge.textContent='通信を確認してください。別の挑戦を開始した場合はホームへ。';
+    el.floorPhaseBadge.textContent=serverBusy(error) ? busyText : '通信を確認してください。別の挑戦を開始した場合はホームへ。';
     retry.hidden=false;
     retry.onclick=()=>{retry.hidden=true;action();};
   }
@@ -182,7 +182,7 @@ function initTower({ready,arena,el,byId,showOnlyScreen,prepareChallengeRound,bui
       if (run!==arena.runId) return;
       plan.answerAt=sent+1300+plan.moves.length*plan.duration;
       await playPattern(plan,run);
-    } catch { failed(run,question); }
+    } catch (error) { failed(run,question,error); }
   }
 
   async function answer(pick) {
@@ -194,8 +194,8 @@ function initTower({ready,arena,el,byId,showOnlyScreen,prepareChallengeRound,bui
     let result;
     try {
       result=await request('answer',pick);
-    } catch {
-      failed(run,()=>answer(pick));
+    } catch (error) {
+      failed(run,()=>answer(pick),error);
       return;
     }
     if (run!==arena.runId) return;

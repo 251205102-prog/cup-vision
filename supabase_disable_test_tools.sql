@@ -1,9 +1,19 @@
--- Permanently remove the testing entry points. Keep audit and per-user
--- history/chat boundaries. Normal game RPCs and policies remain enabled.
+-- Release only. Keep registrations, audit, and shared history/chat boundaries.
 begin;
-drop function if exists public.cv_test_reset(text,text,text,uuid,uuid,text);
-drop function if exists public.cv_test_status();
-delete from cv_test.pending;
-delete from cv_test.developers;
-delete from cv_test.targets;
+do $$
+declare f regprocedure;
+begin
+  for f in select oid::regprocedure from pg_proc where pronamespace='public'::regnamespace
+    and proname in ('cv_test_reset','cv_test_status') and prokind='f'
+  loop
+    execute format('revoke all on function %s from public,anon,authenticated',f);
+    execute format('drop function %s',f);
+  end loop;
+  if to_regclass('cv_test.pending') is not null then
+    revoke all on schema cv_test from public,anon,authenticated;
+    update cv_test.pending set expires=clock_timestamp() where expires>clock_timestamp();
+  end if;
+end;
+$$;
+notify pgrst, 'reload schema';
 commit;

@@ -1,7 +1,18 @@
 // Publish only the game. Fail the build on a missing local resource.
 const fs = require('node:fs');
 const path = require('node:path');
-let html = fs.readFileSync('index.html','utf8');
+const {createHash} = require('node:crypto');
+const hash = (algorithm, data) => algorithm+'-'+createHash(algorithm).update(data).digest('base64');
+let html = fs.readFileSync('index.html','utf8').replace(/\r\n?/g,'\n');
+// Catch accidental use of a privileged key without printing any credential.
+const key=html.match(/\bsupabaseAnonKey:\s*['"]([^'"]*)['"]/);
+function publicKey(value) {
+  if (!value || value.startsWith('sb_publishable_')) return true;
+  try {
+    return JSON.parse(Buffer.from(value.split('.')[1],'base64url')).role==='anon';
+  } catch { return false; }
+}
+if (!key || !publicKey(key[1])) throw Error('Use only a Supabase publishable or anon key');
 if (process.env.CV_TEST_TOOLS === '1') {
   html = html.replace('<!-- TEST_TOOLS_SCRIPT -->','<script src="test-tools.js"></script>')
     .replace('// TEST_TOOLS_INIT',`rankReady.then(() => {
@@ -14,21 +25,50 @@ if (process.env.CV_TEST_TOOLS === '1') {
           }
         });
       }).catch(()=>console.warn('テスト機能を初期化できませんでした。'));`);
-} else {
-  // Do not leave a previous test build's script in the Worker assets.
-  fs.rmSync(path.join('dist','test-tools.js'),{force:true});
 }
-const files = new Set(['index.html']);
-for (const [,src] of html.matchAll(/<(?:script|link|img)\b[^>]*?\b(?:src|href)="([^"]+)"/gi)) {
-  if (/^(?:https?:|data:)/i.test(src)) continue;
-  if (!/^(?:assets\/[\w.-]+\.webp|[\w.-]+\.(?:js|css))$/.test(src))
+const files = new Set(['index.html','vendor/peerjs.LICENSE','vendor/supabase.LICENSE']);
+const allowed = new Set(['cpu.js','ranks.js','tower.js','tunnel.js','skins.js','motion.js','vision.css',
+  'vendor/peerjs-1.5.4.min.js','vendor/supabase-2.120.0.js']);
+if (process.env.CV_TEST_TOOLS === '1') allowed.add('test-tools.js');
+for (const [tag,src] of html.matchAll(/<(?:script|link|img)\b[^>]*?\b(?:src|href)="([^"]+)"[^>]*>/gi)) {
+  if (!allowed.has(src) && !/^assets\/[\w-]+\.webp$/.test(src))
     throw Error('Unexpected static resource: '+src);
+  if (src.startsWith('vendor/') && !tag.includes('integrity="'+hash('sha384',fs.readFileSync(src))+'"'))
+    throw Error('Vendor integrity mismatch: '+src);
   files.add(src);
 }
+const inline = Array.from(html.matchAll(/<script>([\s\S]*?)<\/script>/g),m=>"'"+hash('sha256',m[1])+"'");
+const csp = [
+  "default-src 'self'", "script-src 'self' "+inline.join(' '),
+  "style-src 'self' 'unsafe-inline'", "img-src 'self' data: blob:",
+  "connect-src 'self' https://rpcktfgokbtqfgwiavlt.supabase.co wss://rpcktfgokbtqfgwiavlt.supabase.co https://0.peerjs.com wss://0.peerjs.com",
+  "object-src 'none'", "base-uri 'none'", "frame-ancestors 'none'", "form-action 'self'"
+].join('; ');
+const headers = `/*
+  Content-Security-Policy: ${csp}
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  Permissions-Policy: camera=(), microphone=(), geolocation=()
+`;
+// Fail closed if a stale asset, SQL file, secret or symlink would be published.
+function checkTree(dir='') {
+  for (const entry of fs.readdirSync(path.join('dist',dir),{withFileTypes:true})) {
+    const name=dir+entry.name;
+    if (entry.isDirectory()) checkTree(name+'/');
+    else if (!entry.isFile() || !(files.has(name) || name==='_headers' || name==='test-tools.js'))
+      throw Error('Unexpected file in dist: '+name);
+  }
+}
+fs.mkdirSync('dist',{recursive:true});
+if (fs.lstatSync('dist').isSymbolicLink()) throw Error('Invalid dist');
+checkTree();
+if (!files.has('test-tools.js')) fs.rmSync('dist/test-tools.js',{force:true});
 for (const file of files) {
   const dest = path.join('dist',file);
   fs.mkdirSync(path.dirname(dest),{recursive:true});
   if (file==='index.html') fs.writeFileSync(dest,html);
   else fs.copyFileSync(file,dest);
 }
-console.log('Published',...files);
+fs.writeFileSync('dist/_headers',headers);
+console.log('Published',...files,'_headers');

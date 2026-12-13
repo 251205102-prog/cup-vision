@@ -5,6 +5,7 @@
 -- 1. Supabaseダッシュボード左メニュー「Authentication」→「Providers」または「Configuration > Sign In / Providers」を開く
 -- 2. 「Allow anonymous sign-ins（匿名ログイン）」を ON にして Save する
 -- 3. 左メニュー「SQL Editor」→「New query」を開き、このファイルの内容をすべて貼り付けて「Run」を押す
+--    配信前に SECURITY.md の順で supabase_security.sql と supabase_cron_retention.sql も適用してください。
 -- 4. index.html の GAME_SETTINGS.supabaseUrl と supabaseAnonKey に同じプロジェクトの
 --    Project URL と Publishable key（または legacy anon key）を設定してください。
 -- 5. 更新したHTMLをHTTPSで配信して両端末を再読み込みし、「Supabaseランク同期済」を確認。
@@ -95,22 +96,8 @@ alter table public.cup_vision_matches enable row level security;
 revoke all on public.cup_vision_profiles from public, anon, authenticated;
 revoke all on public.cup_vision_matches from public, anon, authenticated;
 
-grant select on public.cup_vision_profiles to anon, authenticated;
-grant select on public.cup_vision_matches to authenticated;
-
 drop policy if exists "cup_vision_profiles_select_all" on public.cup_vision_profiles;
-create policy "cup_vision_profiles_select_all"
-  on public.cup_vision_profiles
-  for select
-  to anon, authenticated
-  using (true);
-
 drop policy if exists "cup_vision_matches_select_own" on public.cup_vision_matches;
-create policy "cup_vision_matches_select_own"
-  on public.cup_vision_matches
-  for select
-  to authenticated
-  using (auth.uid() = player_a or auth.uid() = player_b);
 
 -- ----------------------------------------------------------------------------
 -- 4. Eloレート計算関数 (K = 32、引き分け対応、勝利時最低+1・敗北時最低-1保証)
@@ -796,6 +783,9 @@ create index if not exists cv_chat_pair on public.cv_chat_messages(sender,recipi
 create table if not exists public.cv_chat_blocks(owner uuid, peer uuid,primary key(owner,peer));
 create table if not exists public.cv_chat_reports(reporter uuid,message bigint references public.cv_chat_messages,reported timestamptz default now(),primary key(reporter,message));
 revoke all on public.cv_friend_finishes,public.cv_chat_messages,public.cv_chat_blocks,public.cv_chat_reports from public,anon,authenticated;
+alter table public.cv_friend_finishes enable row level security;
+alter table public.cv_chat_blocks enable row level security;
+alter table public.cv_chat_reports enable row level security;
 alter table public.cv_chat_messages enable row level security;
 create or replace function public.cv_friend_finish(g uuid,p uuid) returns void language sql security definer set search_path=pg_catalog as $$
  insert into public.cv_friend_finishes(game,player,opponent) values(g,auth.uid(),p) on conflict do nothing;
@@ -944,6 +934,7 @@ create table if not exists public.cv_friend_presence (
   opponent uuid not null, last_seen timestamptz not null, unused boolean not null default true,
   primary key (game,player), check(player<>opponent)
 );
+alter table public.cv_friend_presence enable row level security;
 revoke all on public.cv_friend_presence from public,anon,authenticated;
 create index if not exists cv_friend_presence_age on public.cv_friend_presence(last_seen);
 create or replace function public.cv_friend_connection(p_match_id uuid,p_peer uuid) returns jsonb
