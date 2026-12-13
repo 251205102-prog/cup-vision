@@ -115,16 +115,13 @@ function initTower({ready,arena,el,byId,showOnlyScreen,prepareChallengeRound,bui
   }
 
   let boardVersion=0;
-  const rules=byId('towerRules');
-  rules.onchange=loadBoard;
   async function loadBoard() {
     const version=++boardVersion;
     const list=byId('towerBoard'), place=byId('towerPlace');
     list.replaceChildren();
     place.textContent='ランキングを取得中…';
     try {
-      const boards = {tunnel:'cv_tower_tunnel_board',iris:'cv_tower_iris_board',current:'cv_tower_current_board',legacy:'cv_tower_board'};
-      const board = await rpc(boards[rules.value]);
+      const board = await rpc('cv_tower_v5_board');
       if (version!==boardVersion) return;
       place.textContent='参加 '+board.participants+'人　あなたの順位 '+(board.mine ? board.mine+'位' : '—');
       list.replaceChildren();
@@ -181,7 +178,7 @@ function initTower({ready,arena,el,byId,showOnlyScreen,prepareChallengeRound,bui
     el.floorPhaseBadge.textContent='ステージを準備中…';
     const sent=gameNow();
     try {
-      const plan=await request(state.question===1?'start_tunnel':'open');
+      const plan=await request(state.question===1?'start_v5':'open');
       if (run!==arena.runId) return;
       plan.answerAt=sent+1300+plan.moves.length*plan.duration;
       await playPattern(plan,run);
@@ -246,6 +243,6 @@ function initTower({ready,arena,el,byId,showOnlyScreen,prepareChallengeRound,bui
     question();
   };
   byId('towerRefresh').onclick=menu;
-  byId('towerOpen').onclick=byId('towerRanks').onclick=()=>{rules.value='tunnel';menu();};
+  byId('towerOpen').onclick=byId('towerRanks').onclick=menu;
   return {finish,load,answer,clean,hud,floor:()=>state.stage};
 }

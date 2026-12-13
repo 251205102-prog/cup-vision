@@ -7,10 +7,11 @@ test('all slot distances, feints, rotations and paired swaps clear the cup bound
     const slots = Array.from({length:n},(_,i)=>({x:i*(n===5 ? 100 : 112),y:268}));
     for(let a=0;a<n;a++) for(let b=0;b<n;b++) {
       if (a===b) continue;
-      for(const kind of ['swap','feint','rotate','double']) {
-        if (kind==='double' && (n<4 || a!==0 || b!==1)) continue;
+      for(const kind of ['swap','feint','rotate','double','double_feint','cascade']) {
+        if (kind.startsWith('double') && (n<4 || (a!==0 && a!==n-2) || b!==a+1)) continue;
+        if (kind==='cascade' && (n!==5 || Math.abs(a-b)!==2 || Math.min(a,b)===1)) continue;
         const cups = structuredClone(slots);
-        const move = motion.path(slots,[a,b,kind==='feint',kind],0);
+        const move = motion.path(slots,[a,b,kind.endsWith('feint'),kind],0);
         for(let f=0;f<=200;f++) {
           move(cups,f/200);
           cups.forEach(({x,y},i)=>{
@@ -20,7 +21,7 @@ test('all slot distances, feints, rotations and paired swaps clear the cup bound
                 [kind,n,a,b,f,i,j].join('/'));
           });
         }
-        assert.equal(cups[a].x,slots[kind==='feint'?a:b].x);
+        assert.equal(cups[a].x,slots[kind.endsWith('feint')?a:b].x);
       }
     }
   }

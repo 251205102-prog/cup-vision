@@ -15,15 +15,15 @@ const CupMotion = (() => {
     // Repeated pairs continue around the loop instead of retracing it.
     const sign = direction * ((a+b)%2 ? 1 : -1);
     const routes = [[a,b,sign]];
-    if (kind === 'rotate') {
+    if (kind === 'rotate' || kind === 'cascade') {
       // A contiguous row shifts one slot as a group under the returning cup.
       for (let k=b; k!==a; k-=direction) routes.push([k,k-direction,-sign]);
     } else {
       routes.push([b,a,-sign]);
-      if (kind === 'double') {
-        const c = Math.min(a,b) === 0 ? slots.length-2 : 0;
-        routes.push([c,c+1,-sign],[c+1,c,sign]);
-      }
+    }
+    if (kind === 'double' || kind === 'double_feint' || kind === 'cascade') {
+      const c = Math.min(a,b) === 0 ? slots.length-2 : 0;
+      routes.push([c,c+1,-sign],[c+1,c,sign]);
     }
     // Long passes climb into a clear lane before crossing stationary cups.
     // Sample arc length once so the corners don't accelerate the cups.
@@ -63,7 +63,11 @@ const CupMotion = (() => {
     if (!plan.moves[first+1]) return plan.duration;
     const weight = ([a,b,f]) => f ? .65 : Math.abs(a-b);
     const delta = Math.sign(weight(plan.moves[first])-weight(plan.moves[first+1])) || (first%4<2 ? 1 : -1);
-    const variation = Math.min(plan.duration*.14,Math.max(0,plan.duration-290));
+    // Keep the server clock exact. On upper floors accelerate the shorter
+    // move, but never rush two long passes or drop below 310 ms.
+    const upper = plan.pace>14;
+    const floor = upper ? (Math.min(weight(plan.moves[first]),weight(plan.moves[first+1]))>=2 ? 335 : 310) : 290;
+    const variation = Math.min(plan.duration*(plan.pace || 14)/100,Math.max(0,plan.duration-floor));
     return plan.duration + Math.round(variation)*delta*(i===first ? 1 : -1);
   }
   return {path,duration};
