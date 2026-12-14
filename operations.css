@@ -107,3 +107,6 @@
   #cvOps .op-line { flex-wrap:wrap }
   #cvOps .op-main { padding:0 12px 25px; scrollbar-gutter:auto }
 }
+#cvOps .op-check { display:flex; align-items:center; gap:10px; min-height:44px; cursor:pointer }
+#cvOps .op-check input { width:20px; height:20px; flex:none; accent-color:var(--accent) }
+#cvOps .op-card code { color:var(--accent); overflow-wrap:anywhere; user-select:text }

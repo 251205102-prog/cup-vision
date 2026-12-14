@@ -61,7 +61,7 @@ const CVAccount = (() => {
       by('accountHelp').textContent=guest
         ?'ブラウザのデータを消すと、戦績にアクセスできなくなることがあります。今の戦績を別の端末で使うには、先にGoogleを連携してください。'
         :linked?'別の端末でも同じGoogleアカウントでログインすると、戦績やスキンを引き継げます。'
-        :'初めての方はゲストで始められます。すでに連携した方はGoogleでログインしてください。';
+        :'ゲストのオンライン戦績はサーバーに保存されます。LINE内とSafariでは別のゲストになる場合があり、ブラウザデータを消すと戦績に戻れないこともあります。別の端末・ブラウザへの引き継ぎには事前のGoogle連携が必要です。';
       status.textContent=text;
       if(!dialog.open)dialog.showModal();
     };
@@ -219,13 +219,18 @@ const CVAccount = (() => {
     const removal=by('deletionDialog'), action=by('deletionAction'), confirmation=by('deletionConfirm');
     const requestStatus=by('deletionStatus');
     const requestStates={none:'申請なし',pending:'受付済み',checking:'確認中',held:'保留中',
-      cancelled:'取消済み',withdrawn:'運営者による取消済み'};
+      ready:'消去準備完了（まだ取り消せます）',cancelled:'取消済み',withdrawn:'運営者による取消済み'};
+    const consent=by('deletionConsent');
+    consent.onclick=()=>{
+      if(latest?.confirmable && confirm('このアカウントの消去を希望しますか？ 運営者の最終確認後、消去処理が始まると取り消せません。'))requestUpdate('consent');
+    };
     let latest, loading=false;
     removal.oncancel=e=>{if(loading)e.preventDefault();};
     by('deletionClose').onclick=()=>removal.close();
     function showRequest(row){
       if(!row||!Object.hasOwn(requestStates,row.state))throw Error('unexpected_status');
       latest=row;
+      consent.hidden=!row.confirmable;
       requestStatus.textContent=requestStates[row.state]+(row.requested_at?
         '　受付 '+new Date(row.requested_at).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'})+' JST':'');
       if(row.id){
@@ -239,20 +244,27 @@ const CVAccount = (() => {
     async function requestUpdate(kind){
       if(loading||!user||leaving)return;
       loading=true;
-      confirmation.hidden=action.hidden=true;
+      consent.hidden=confirmation.hidden=action.hidden=true;
       by('deletionClose').disabled=true;
       requestStatus.textContent=kind==='status'?'受付状況を確認中…':'送信中…';
       const owner=user.id;
       const run=async()=>{
         await current(owner);
         if(!canChange()||leaving||service.profile.userId!==owner)throw Error('busy');
-        const call=sb.rpc('cv_deletion_request',{p_action:kind,p_request:kind==='status'?null:latest.id});
+        const call=kind==='consent'?sb.rpc('cv_erasure_consent',{p_request:latest.id,p_revision:latest.revision})
+          :sb.rpc('cv_deletion_request',{p_action:kind,p_request:kind==='status'?null:latest.id});
         const controller=new AbortController();
         const timeout=setTimeout(()=>controller.abort(),15000);
         try{
           const row=await get(call.abortSignal?call.abortSignal(controller.signal):call);
           await current(owner);
-          if(!leaving)showRequest(row);
+          if(!leaving){
+            if(kind==='consent'){
+              consent.hidden=true;
+              requestStatus.textContent='消去の意思を確認しました。処理開始前まで取り消せます。';
+              action.hidden=false;
+            }else showRequest(row);
+          }
         }finally{clearTimeout(timeout);}
       };
       try{
@@ -278,7 +290,7 @@ const CVAccount = (() => {
       removal.showModal();
       requestUpdate('status');
     };
-    const withdrawing=()=>['pending','checking','held'].includes(latest?.state);
+    const withdrawing=()=>['pending','checking','held','ready'].includes(latest?.state);
     action.onclick=()=>{
       if(!latest)return requestUpdate('status');
       by('deletionPrompt').textContent=withdrawing()?'現在の削除申請を取り消しますか？':

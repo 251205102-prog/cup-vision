@@ -1,8 +1,11 @@
 // Loaded on demand. All access decisions, filters and limits are enforced by RPCs.
 const tabs={overview:'概要',people:'ユーザー',reports:'通報',signals:'不正検知',deletions:'削除申請',analytics:'利用分析',audit:'操作履歴'};
 const states={new:'未対応',checking:'確認中',resolved:'対応済み',clear:'問題なし'};
-const deletionStates={pending:'受付済み',checking:'確認中',held:'保留中',cancelled:'本人取消',withdrawn:'運営取消'};
-const terms={read_deletions:'削除申請の閲覧',review_deletion:'削除申請の対応',
+const deletionStates={pending:'受付済み',checking:'確認中',held:'保留中',ready:'消去準備完了',processing:'消去処理中',failed:'処理失敗',complete:'消去完了',cancelled:'本人取消',withdrawn:'運営取消'};
+const terms={erase_queue:'消去受付',erase_preview:'影響確認',erase_hold:'消去保留',deletion_consent:'本人の意思再確認',
+  worker_claim:'作業開始',worker_purge:'戦績の切り離し',worker_verify:'消去検証',worker_fail:'作業中断',
+  queued:'実行待ち',detached:'認証の消去待ち',interrupted:'中断',verified:'検証済み',busy:'対戦・精算待ち',
+  protected:'権限・担当あり',storage:'保存ファイルあり',inventory:'構成未確認',preservation:'保全中',read_deletions:'削除申請の閲覧',review_deletion:'削除申請の対応',
   deletion_submit:'本人の削除申請',deletion_cancel:'本人の申請取消',repeated_exit:'退出の繰り返し',frequent_pair:'同じ相手との連戦',rapid_rp:'短時間のRP増加',
   tower_fast_streak:'タワーの連続高速回答',daily_fast_streak:'デイリーの連続高速回答',round_disputed:'双方の報告不一致',
   pair_cooldown:'同一ペアの対戦上限',score_mismatch:'得点不一致',invalid_round:'ラウンド情報の矛盾',
@@ -303,14 +306,64 @@ export function operations(sb,entry,owner){
     c.append(div('op-review',state,memo,save),feedback);
     return c;
   }
+  function execution(x,c){
+    const token=session,params={p_request:x.id,p_revision:x.revision};
+    const preview=button('消去の影響を確認',async()=>{
+      preview.disabled=true;
+      try{
+        const d=await rpc('cv_ops_erase',params,request);
+        if(token!==session)return;
+        if(d.result==='held')return load(true);
+        if(d.result!=='preview'||d.request!==x.id||!d.nonce)throw Error();
+        const phrase='消去 '+x.id;
+        const a=el('input'),b=el('input'),text=el('input');
+        a.type=b.type='checkbox';
+        text.autocomplete='off';
+        text.setAttribute('aria-label','消去確認文字列');
+        const send=button('消去処理を確定する',async()=>{
+          send.disabled=true;
+          try{
+            const result=await rpc('cv_ops_erase',{...params,p_nonce:d.nonce,p_phrase:text.value,p_intent:a.checked,p_scope:b.checked},request);
+            if(token!==session)return;
+            if(!['queued','held'].includes(result?.result))throw Error();
+            await load(true);
+          }catch(e){if(token===session)failure(e);}
+        },'op-primary');
+        const validate=()=>{send.disabled=!a.checked||!b.checked||text.value!==phrase;};
+        a.onchange=b.onchange=text.oninput=validate;
+        validate();
+        c.replaceChildren(heading('最終確認　'+(d.nickname||'未登録')),small('申請番号　'+x.id),small('アカウント　'+x.player),
+          div('','認証・プロフィール・戦績・スキン・タワー・デイリー（'+d.days+'日分）を消去します。'),
+          div('','チャット '+d.messages+'件、関連通報 '+d.reports+'件を削除。対戦 '+d.matches+'件は残る相手に「退会済み」と表示されます。'),
+          el('label','op-check',a,'本人の意思と申請番号を確認しました'),
+          el('label','op-check',b,'保全の要否を確認し、処理開始後は取り消せないことを理解しました'),
+          small('2分以内に次の文字列を入力してください'),el('code','',phrase),text,
+          div('op-actions',button('戻る',()=>load(true)),send));
+        c.scrollIntoView({block:'nearest'});
+      }catch(e){if(token===session)failure(e);}
+    },'op-primary');
+    c.append(preview);
+  }
   function deletion(x){
-    const c=card(div('op-line',heading(x.nickname||'未登録'),el('b','',deletionStates[x.state])),
-      small('アカウント　'+x.player),small('申請番号　'+x.id),
+    const c=card(div('op-line',heading(x.state==='complete'?'退会済み':x.nickname||'未登録'),el('b','',deletionStates[x.state])),
+      x.player?small('アカウント　'+x.player):null,small('申請番号　'+x.id),
       small('受付　'+time(x.requested_at)+' JST'),small('更新　'+time(x.changed_at)+' JST'));
-    if(['cancelled','withdrawn'].includes(x.state))return c;
-    const state=select('申請の対応状況',{checking:'確認中',held:'保留中',withdrawn:'本人の依頼で取消'},x.state);
+    const notes={pending:'本人の申請を受け付けました。確認中に進めてください。',
+      checking:x.verified?'本人の再確認済み。保全・権限・対戦状況を確認してください。':'本人の再確認待ち、または実消去が無効です。',
+      held:'保留理由が解消したら、確認中からやり直してください。',
+      ready:x.executable?'別担当者による確認済み。確定前に影響を確認してください。':'別の実行担当者と有効な認証・承認期限が必要です。',
+      processing:'利用停止中。作業端末で進捗を確認してください。再申請は不要です。',
+      failed:'利用停止中。原因を確認し、同じ申請番号で作業端末から再開してください。',
+      complete:'認証・関連データの消去確認済み。再実行できません。'};
+    if(notes[x.state])c.append(div('',notes[x.state]));
+    if(x.result)c.append(small('処理結果　'+label(x.result)));
+    if(['cancelled','withdrawn','processing','failed','complete'].includes(x.state))return c;
+    const choices={checking:'確認中',held:'保留中',withdrawn:'本人の依頼で取消'};
+    if(x.verified||x.state==='ready')choices.ready='消去準備完了';
+    const state=select('申請の対応状況',choices,x.state);
     const save=button('対応を保存',async()=>{
       if(!state.value||state.value===x.state)return;
+      if(state.value==='ready'&&!confirm('対象者の意思と保全の要否を確認しましたか？ 実行には別の担当者が必要です。'))return;
       if(state.value==='withdrawn'&&!confirm('本人から取消の依頼があったことを確認しましたか？ この申請を取り消します。'))return;
       const token=session;
       save.disabled=state.disabled=true;
@@ -320,7 +373,7 @@ export function operations(sb,entry,owner){
         if(!['ok','conflict'].includes(result?.result))throw Error();
         await load(true);
         if(session===token+1&&panel.open&&!info.textContent)info.textContent=result.result==='ok'?
-          '申請の対応状況を保存しました。':'申請が既に更新されています。最新の状態をご確認ください。';
+          '申請の対応状況を保存しました。':'申請が既に更新されたか、保全・権限・対戦状況などの条件を満たしていません。';
       }catch(e){
         if(token!==session)return;
         state.disabled=false;save.disabled=state.value===x.state;
@@ -330,6 +383,7 @@ export function operations(sb,entry,owner){
     state.onchange=()=>{save.disabled=!state.value||state.value===x.state;};
     state.onchange();
     c.append(div('op-actions',state,save));
+    if(x.executable)execution(x,c);
     return c;
   }
   function listing(data){
@@ -338,7 +392,7 @@ export function operations(sb,entry,owner){
     if(page==='deletions'){
       const filter=select('削除申請の絞り込み',{open:'受付中のみ','':'すべて',...deletionStates},options.filter??'open');
       filter.onchange=()=>go('deletions',{filter:filter.value});
-      body.append(div('op-warning','各アカウントの最新の申請です。ここでアカウントや戦績は削除できません。取消は本人の意思を確認した場合に限ります。'),
+      body.append(div('op-warning','本人の意思を確認してから対応してください。消去の確定後は利用停止となり、取り消せません。'),
         div('op-actions',filter));
     }
     if(page==='signals')body.append(div('op-warning','検知は不正の確証ではありません。日時は最終検知、件数は集約した延べ回数です。'));
@@ -347,7 +401,7 @@ export function operations(sb,entry,owner){
       button(label(key)+'　'+num(n),()=>go(page,{...options,page:0,reason:key})))));
     if(!rows.length)body.append(card('該当する記録はありません。'));
     else if(page==='history')body.append(...rows.map(x=>card(
-      div('op-line',heading('対 '+(x.opponent||'未登録')),el('b','',label(x.status)+(x.won==null?(x.status==='completed'?' ・ DRAW':''):x.won?' ・ WIN':' ・ LOSE'))),
+      div('op-line',heading('対 '+(x.opponent||'退会済み')),el('b','',label(x.status)+(x.won==null?(x.status==='completed'?' ・ DRAW':''):x.won?' ・ WIN':' ・ LOSE'))),
       div('op-line',el('span','',num(x.mine)+' 対 '+num(x.theirs)),num(x.before_rp)+' → '+num(x.after_rp)+' RP'),
       small(time(x.created_at)+'　'+(x.modern?'新方式 ・ '+x.confirmed_round+'R 確認':'旧方式')),small(x.id))));
     else if(page==='deletions')body.append(...rows.map(deletion));

@@ -28,6 +28,8 @@ async function run(db,browser) {
   await db.exec('insert into cup_vision_profiles (user_id) select id from auth.users');
   if(tools) await db.query('insert into cv_test.developers(player) values ($1)',[ids[0].id]);
   await install(db);
+  await db.exec("alter table auth.users add column is_anonymous boolean default true;alter table auth.sessions add column created_at timestamptz default now()");
+  if(tools)await db.exec(sql("erasure"));
   const ctx=await browser.newContext({serviceWorkers:'block',hasTouch:true});
   await ctx.route('**/*',r=>{
     const url=new URL(r.request().url());

@@ -185,6 +185,7 @@ async function run(browser){
   await p.context().close();
 
   const pc=await setup(1440,960);
+  await snap(pc,'welcome-desktop');
   await go(pc,'accountLogin');await callback(pc,A);
   await name(pc,'ナツメ');assert.equal(signups,1);
   await pc.waitForSelector('#opsOpen');
