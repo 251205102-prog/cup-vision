@@ -2,7 +2,8 @@
 const tabs={overview:'概要',people:'ユーザー',reports:'通報',signals:'不正検知',deletions:'削除申請',analytics:'利用分析',audit:'操作履歴'};
 const states={new:'未対応',checking:'確認中',resolved:'対応済み',clear:'問題なし'};
 const deletionStates={pending:'受付済み',checking:'確認中',held:'保留中',ready:'消去準備完了',processing:'消去処理中',failed:'処理失敗',complete:'消去完了',cancelled:'本人取消',withdrawn:'運営取消'};
-const terms={erase_queue:'消去受付',erase_preview:'影響確認',erase_hold:'消去保留',deletion_consent:'本人の意思再確認',
+const terms={recovery_withdraw:'消去前の取消・凍結解除',recovery_reassign:'担当者の再承認',
+  proposed:'第一承認済み',reapproved:'担当者変更済み',worker_dispatch:'認証消去の実行前確認',dispatch:'認証の消去確認待ち',erase_queue:'消去受付',erase_preview:'影響確認',erase_hold:'消去保留',deletion_consent:'本人の意思再確認',
   worker_claim:'作業開始',worker_purge:'戦績の切り離し',worker_verify:'消去検証',worker_fail:'作業中断',
   queued:'実行待ち',detached:'認証の消去待ち',interrupted:'中断',verified:'検証済み',busy:'対戦・精算待ち',
   protected:'権限・担当あり',storage:'保存ファイルあり',inventory:'構成未確認',preservation:'保全中',read_deletions:'削除申請の閲覧',review_deletion:'削除申請の対応',
@@ -336,13 +337,40 @@ export function operations(sb,entry,owner){
           div('','認証・プロフィール・戦績・スキン・タワー・デイリー（'+d.days+'日分）を消去します。'),
           div('','チャット '+d.messages+'件、関連通報 '+d.reports+'件を削除。対戦 '+d.matches+'件は残る相手に「退会済み」と表示されます。'),
           el('label','op-check',a,'本人の意思と申請番号を確認しました'),
-          el('label','op-check',b,'保全の要否を確認し、処理開始後は取り消せないことを理解しました'),
+          el('label','op-check',b,'保全の要否を確認し、データ消去開始後は取り消せないことを理解しました'),
           small('2分以内に次の文字列を入力してください'),el('code','',phrase),text,
           div('op-actions',button('戻る',()=>load(true)),send));
         c.scrollIntoView({block:'nearest'});
       }catch(e){if(token===session)failure(e);}
     },'op-primary');
     c.append(preview);
+  }
+  function recovery(x,c){
+    const frozen=x.stage==='frozen';
+    c.append(small(frozen?'データ消去前。本人の依頼を確認した場合のみ二者承認で凍結解除できます。':
+      'データ切り離し済み。凍結解除できません。認証の状態と台帳を照合してください。'),
+      small('凍結　'+time(x.frozen_at)+' JST　同意期限　'+(x.consent_until?time(x.consent_until)+' JST':'要確認')));
+    if(x.needs_attention)c.append(div('op-warning','要確認　長期処理・失敗・承認期限を確認してください。'));
+    if(x.proposal)c.append(small((x.proposal==='withdraw'?'取消':'担当変更')+'の再承認待ち。実行は停止中です。'));
+    if(!x.recoverable)return;
+    const token=session;
+    function propose(action,title){
+      const b=button(title,async()=>{
+        const phrase=action+' '+x.id;
+        const warning=action==='withdraw'?'本人の取消意思とデータ消去前であることを確認しましたか？':
+          '実行端末の停止と本人の消去意思を確認しましたか？ 第一承認者が確認担当、第二承認者が実行担当になります。';
+        if(!confirm(warning)||prompt('申請番号を照合し、次の文字列を入力してください。\n'+phrase)!==phrase)return;
+        b.disabled=true;
+        try{
+          await rpc('cv_ops_recover',{p_request:x.id,p_revision:x.revision,p_action:action,p_phrase:phrase},request);
+          if(token===session)await load(true);
+        }catch(e){if(token===session)failure(e);}
+      });
+      c.append(b);
+    }
+    const prefix=x.second_review?'第二承認　':'承認申請　';
+    if(!x.second_review||x.proposal==='reassign')propose('reassign',prefix+'担当者変更');
+    if(frozen&&(!x.second_review||x.proposal==='withdraw'))propose('withdraw',prefix+'取消・凍結解除');
   }
   function deletion(x){
     const c=card(div('op-line',heading(x.state==='complete'?'退会済み':x.nickname||'未登録'),el('b','',deletionStates[x.state])),
@@ -357,6 +385,7 @@ export function operations(sb,entry,owner){
       complete:'認証・関連データの消去確認済み。再実行できません。'};
     if(notes[x.state])c.append(div('',notes[x.state]));
     if(x.result)c.append(small('処理結果　'+label(x.result)));
+    if(['processing','failed'].includes(x.state))recovery(x,c);
     if(['cancelled','withdrawn','processing','failed','complete'].includes(x.state))return c;
     const choices={checking:'確認中',held:'保留中',withdrawn:'本人の依頼で取消'};
     if(x.verified||x.state==='ready')choices.ready='消去準備完了';
@@ -392,7 +421,7 @@ export function operations(sb,entry,owner){
     if(page==='deletions'){
       const filter=select('削除申請の絞り込み',{open:'受付中のみ','':'すべて',...deletionStates},options.filter??'open');
       filter.onchange=()=>go('deletions',{filter:filter.value});
-      body.append(div('op-warning','本人の意思を確認してから対応してください。消去の確定後は利用停止となり、取り消せません。'),
+      body.append(div('op-warning','本人の意思を確認してから対応してください。確定後は利用停止となり、消去開始後は取り消せません。'),
         div('op-actions',filter));
     }
     if(page==='signals')body.append(div('op-warning','検知は不正の確証ではありません。日時は最終検知、件数は集約した延べ回数です。'));

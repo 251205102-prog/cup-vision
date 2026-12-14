@@ -9,7 +9,8 @@ async function migrate(db){
     insert into cv_ops.admins(player) values('${executor}');`);
   await db.exec(sql('erasure'));
 }
-const enable=db=>db.exec(`insert into cv_ops.executors values('${executor}');
+const enable=db=>db.exec(`alter publication supabase_realtime set (publish='insert, update');
+  insert into cv_ops.executors values('${executor}');
   update cv_ops.erasure_gate set project_ref=repeat('x',20),google_verified=true,realtime_verified=true,guard_verified=true,
     recovery_verified=true,enabled_until=now()+interval '1 hour'`);
 module.exports={migrate,executor,enable};

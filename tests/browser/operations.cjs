@@ -174,6 +174,10 @@ async function run(db,browser){
     await input.fill(await runner.locator('#cvOps code').textContent());
     await submit.click();
     await runner.locator('.op-card b').filter({hasText:'消去処理中'}).waitFor();
+    await db.exec("update cv_ops.erasure_jobs set frozen_at=now()-interval '2 hours'");
+    await runner.locator("#cvOps .op-heading button").tap();
+    await runner.locator(".op-card .op-warning").filter({hasText:"要確認"}).waitFor();
+    await runner.getByText(/承認申請　取消・凍結解除/).waitFor();
     await runner.context().close();
     await applicant.context().close();
     await db.exec('delete from cv_ops.admins');

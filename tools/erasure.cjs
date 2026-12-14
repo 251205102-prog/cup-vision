@@ -1,38 +1,39 @@
-// Operator workstation only. This file and the ledger must never be deployed to dist.
+// Operator workstation only. No config, ledger, key, SQL or tool belongs in dist.
 'use strict';
-const fs=require('node:fs');
-const {spawnSync}=require('node:child_process');
-const {randomUUID,createHmac}=require('node:crypto');
-const uuid=s=>typeof s==='string' && /^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(s);
-function ledger(path,key,project){
-  if(!/^[a-f0-9]{64}$/.test(key||'') || !path || !project)throw Error('ledger configuration');
-  // Pre-provision a restricted file on an independent encrypted volume.
-  const stat=fs.lstatSync(path);
-  if(!stat.isFile() || stat.mode&0o077)throw Error('ledger permissions');
-  const mac=s=>createHmac('sha256',Buffer.from(key,'hex')).update(project+'|'+s).digest('hex');
-  const lines=()=>fs.readFileSync(path,'utf8').split('\n').filter(Boolean).map(line=>{
-    const [date,ref,tag,sig,...extra]=line.split(' ');
-    if(extra.length||!uuid(ref)||sig!==mac([date,ref,tag].join(' ')))throw Error('invalid ledger');
-    return {ref,tag};
-  });
-  return {
-    record(ref,user){
-      if(!uuid(ref)||!uuid(user))throw Error('invalid job');
-      const tag=mac(user),prior=lines().find(row=>row.ref===ref);
-      if(prior && prior.tag!==tag)throw Error('ledger mismatch');
-      if(prior)return;
-      const row=[new Date().toISOString().slice(0,10),ref,tag].join(' ');
-      const fd=fs.openSync(path,fs.constants.O_APPEND|fs.constants.O_WRONLY|fs.constants.O_NOFOLLOW);
-      try{fs.writeFileSync(fd,row+' '+mac(row)+'\n');fs.fsyncSync(fd);}finally{fs.closeSync(fd);}
-    },
-    check(users){
-      const tags=new Set(users.map(mac));
-      return lines().filter(r=>tags.has(r.tag)).map(r=>r.ref);
-    }
+const {randomUUID}=require('node:crypto');
+const {read,ledger,uuid}=require('./ledger.cjs');
+const {scan}=require('./restore.cjs');
+const production='rpcktfgokbtqfgwiavlt';
+function projectHosts(expected,configured){
+  if(!/^[a-z]{20}$/.test(expected||'')||expected===production||expected!==configured)
+    throw Error('wrong isolation project');
+  return {db:'db.'+expected+'.supabase.co',auth:'https://'+expected+'.supabase.co/auth/v1'};
+}
+function adminApi(base,key){
+  return async (user,method='GET',signal)=>{
+    if(!uuid(user))throw Error('invalid identity');
+    const response=await fetch(base+'/admin/users/'+user,{
+      method,redirect:'error',signal:signal?AbortSignal.any([signal,AbortSignal.timeout(12000)]):AbortSignal.timeout(12000),
+      headers:{apikey:key,Authorization:'Bearer '+key,'Content-Type':'application/json'},
+      body:method==='DELETE'?JSON.stringify({should_soft_delete:false}):undefined
+    });
+    if(!response.ok)throw Error('admin request failed');
+    if(method==='GET')return response.json();
   };
 }
-
-async function processJob(ref,step,log,remove){
+// An independent synthetic Auth canary is provisioned outside the tool.
+// Its private random app_metadata must match over BOTH channels. No key logging.
+async function attest(db,api,{project,probe,marker}){
+  projectHosts(project,project);
+  if(!uuid(probe)||!uuid(marker))throw Error('missing probe');
+  const {rows}=await db.query(`select a.id from auth.users a cross join cv_ops.erasure_gate g
+    where a.id=$1 and a.deleted_at is null and g.project_ref=$2
+      and a.raw_app_meta_data->>'cv_erasure_probe'=$3`,[probe,project,marker]);
+  if(rows.length!==1)throw Error('wrong database');
+  const remote=await api(probe);
+  if(remote.id!==probe||remote.app_metadata?.cv_erasure_probe!==marker)throw Error('wrong Auth project');
+}
+async function processJob(ref,step,log,dispatch){
   if(!uuid(ref))throw Error('invalid request');
   const ticket=randomUUID();
   const next=cmd=>step(ref,cmd,ticket);
@@ -46,59 +47,79 @@ async function processJob(ref,step,log,remove){
       if(job.player!==approved)throw Error('target changed');
     }
     if(job.stage!=='auth'||!uuid(job.player))throw Error('invalid stage');
-    if(job.auth_exists)await remove(job.player);
+    if(job.auth_exists)await dispatch(job.player,()=>next('dispatch'));
     if((await next('verify')).stage!=='verified')throw Error('verification failed');
   }catch(e){
     await next('fail').catch(()=>{});
     throw e;
   }
 }
-
-// Run psql without shell interpolation, inherited Admin keys or .psqlrc.
-function query(sql){
-  const {PGSERVICE,PGSERVICEFILE,PGPASSFILE,HOME,PATH}=process.env;
-  if(!PGSERVICE)throw Error('PGSERVICE required');
-  const result=spawnSync('psql',['-X','-w','-qAt','-v','ON_ERROR_STOP=1'],{
-    encoding:'utf8',input:sql,timeout:30000,maxBuffer:32*1024*1024,
-    env:{PGSERVICE,PGSERVICEFILE,PGPASSFILE,HOME,PATH,PGSSLMODE:'verify-full'}
+async function runBound(db,api,config,ref,log){
+  const check=()=>attest(db,api,config);
+  await check();
+  const step=async(id,cmd,ticket)=>{
+    if(cmd==='purge')await check();
+    const {rows}=await db.query('select cv_ops.erasure_step($1,$2,$3) as job',[id,cmd,ticket]);
+    return rows[0].job;
+  };
+  await processJob(ref,step,{record(request,user){
+    if(user===config.probe)throw Error('protected probe');
+    log.record(request,user);
+  }},async(user,authorize)=>{
+    await check();
+    if(user===config.probe||(await api(user)).id!==user)throw Error('target mismatch');
+    await db.query('begin');
+    const controller=new AbortController();
+    const cancel=()=>controller.abort();
+    db.once('error',cancel);db.once('end',cancel);
+    try{
+      await db.query("set local lock_timeout='3s'; set local idle_in_transaction_session_timeout='25s'");
+      const start=performance.now();
+      const permit=await authorize();
+      if(permit.player!==user||!permit.auth_exists||permit.stage!=='auth'||performance.now()-start>5000)
+        throw Error('expired dispatch');
+      controller.signal.throwIfAborted();
+      await api(user,'DELETE',controller.signal);
+      await db.query('commit');
+    }catch(e){await db.query('rollback').catch(()=>{});throw e;}
+    finally{db.off('error',cancel);db.off('end',cancel);}
   });
-  if(result.status!==0)throw Error('database command failed');
-  return result.stdout.trim();
 }
 async function main(){
   const [mode,ref]=process.argv.slice(2);
-  const {CV_LEDGER_FILE,CV_LEDGER_KEY,CV_ISOLATED_REF:project,CV_ADMIN_KEY}=process.env;
-  if(!/^[a-z]{20}$/.test(project||'')||project==='rpcktfgokbtqfgwiavlt')throw Error('isolated project only');
-  const log=ledger(CV_LEDGER_FILE,CV_LEDGER_KEY,project);
-  if(mode==='check-restore'){
-    // Empty, truncated or missing copies must never silently clear quarantine.
-    const expected=Number(process.env.CV_LEDGER_ROWS);
-    if(!Number.isSafeInteger(expected)||expected<1||
-      fs.readFileSync(CV_LEDGER_FILE,'utf8').split('\n').filter(Boolean).length!==expected)
-      throw Error('reconcile ledger inventory first');
-    const ids=query(`select id from auth.users union select user_id from public.cup_vision_profiles
-      union select player_a from public.cup_vision_matches union select player_b from public.cup_vision_matches
-      union select player from cv_ops.deletion_requests
-      union select sender from public.cv_chat_messages union select recipient from public.cv_chat_messages;`);
-    const hits=log.check(ids?ids.split('\n'):[]);
-    console.log('Reappeared or pending requests:',hits.length,...hits);
-    if(hits.length)process.exitCode=2;
-    return;
-  }
-  if(mode!=='run'||!CV_ADMIN_KEY)throw Error('configuration');
-  const step=async(id,cmd,ticket)=>JSON.parse(query(
-    `select cv_ops.erasure_step('${id}','${cmd}','${ticket}') where exists
-      (select from cv_ops.erasure_gate where project_ref='${project}');`));
-  await processJob(ref,step,log,async user=>{
-    // Supabase Auth Admin deleteUser, hard deletion. No arbitrary hosts or redirects.
-    const response=await fetch('https://'+project+'.supabase.co/auth/v1/admin/users/'+user,{
-      method:'DELETE',redirect:'error',signal:AbortSignal.timeout(15000),
-      headers:{apikey:CV_ADMIN_KEY,Authorization:'Bearer '+CV_ADMIN_KEY,'Content-Type':'application/json'},
-      body:JSON.stringify({should_soft_delete:false})
-    });
-    if(!response.ok)throw Error('admin request failed');
-  });
-  console.log('verified');
+  const config=JSON.parse(read(process.env.CV_CONFIG_FILE));
+  const {project,file,key,anchor,password,ca,adminKey}=config;
+  const hosts=projectHosts(process.env.CV_ISOLATED_REF,project);
+  if(!['init','check-restore','run','preflight'].includes(mode))throw Error('unknown command');
+  const log=ledger(file,key,project,anchor,mode==='init');
+  if(mode==='init'){console.log('Ledger initialized');return;}
+  const restore=mode==='check-restore';
+  if(!password||(!restore&&(!ca||!adminKey||process.env.NODE_TLS_REJECT_UNAUTHORIZED==='0')))
+    throw Error('configuration');
+  const {Client}=require('pg');
+  // No service alias, arbitrary DSN, pooler or inherited PGHOST. Restore is local only.
+  if(restore&&(!Number.isInteger(config.restorePort)||config.restorePort<1024||adminKey))
+    throw Error('restore requires a separate local configuration');
+  const db=new Client({host:restore?'127.0.0.1':hosts.db,port:restore?config.restorePort:5432,
+    database:'postgres',user:'postgres',password,connectionTimeoutMillis:10000,
+    ssl:restore?false:{ca,servername:hosts.db,rejectUnauthorized:true}});
+  db.on('error',()=>{process.exitCode=1;});
+  await db.connect();
+  try{
+    if(restore){
+      const {hits,seen}=await scan(db,log);
+      console.log('Tables scanned:',seen.size,'Requests requiring review:',hits.size);
+      for(const [id,tables] of hits)console.log(id,...tables);
+      if(hits.size)process.exitCode=2;
+      return;
+    }
+    const api=adminApi(hosts.auth,adminKey);
+    if(mode==='preflight'){
+      await attest(db,api,config);console.log('DB and Auth probe matched');return;
+    }
+    await runBound(db,api,config,ref,log);
+    console.log('verified');
+  }finally{await db.end();}
 }
-module.exports={ledger,processJob};
-if(require.main===module)main().catch(()=>{console.error('Stopped. Check job state and ledger before retrying.');process.exitCode=1;});
+module.exports={ledger,processJob,projectHosts,adminApi,attest,runBound};
+if(require.main===module)main().catch(()=>{console.error('Stopped. Check isolation, job state and ledger before retrying.');process.exitCode=1;});
