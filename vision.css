@@ -481,3 +481,31 @@ dialog:has(> #brandHome):not(#chatDialog) {
   #brandHome { font-size:16px; gap:3px }
   #brandHome svg { width:25px }
 }
+
+/* Account access lives on the home nickname. */
+#accountOpen { width:auto; padding:8px 10px; min-height:40px; background:var(--surface); border:1px solid var(--border); border-radius:24px; box-shadow:none; font-size:14px }
+#accountOpen:not(:disabled):hover { border-color:var(--accent); color:var(--accent) }
+#accountOpen i { flex:none }
+#accountDialog { width:min(92vw,28rem); padding:24px; text-align:left; max-height:90dvh; overflow:auto }
+.account-head,.account-id { display:flex; align-items:center; gap:12px }
+.account-head { justify-content:space-between; margin-bottom:20px }
+#accountHeading { margin:0; font-size:20px }
+#accountClose { width:auto; padding:9px 14px; font-size:13px }
+.account-id { border:1px solid var(--border); background:var(--surface-soft); border-radius:15px; padding:16px; flex-wrap:wrap }
+.account-avatar { display:grid; place-items:center; width:42px; height:42px; border-radius:50%; background:#ff762e22; color:var(--accent) }
+.account-avatar i { width:23px; height:23px }
+.account-id div { min-width:0; flex:1; overflow-wrap:anywhere }
+#accountName { font-size:17px }
+#accountDialog small { display:block; color:var(--text-muted); font-size:12px; margin-top:4px }
+#accountLinked { font-size:12px; font-weight:700; color:var(--text-muted) }
+#accountLinked.linked { color:var(--success) }
+#accountHelp { margin:18px 0 }
+#accountStatus:not(:empty) { padding:12px; margin-bottom:15px; background:#ff762e15; border-left:3px solid var(--accent); line-height:1.65; font-size:14px }
+#accountDialog>button,#switchLogin { width:100%; min-height:48px; font-size:15px }
+#accountSwitch { text-align:center; border-top:1px solid var(--border); margin-top:22px; padding-top:12px }
+#switchLogin,#accountLogin { margin-top:10px }
+@media(max-width:480px) {
+  #accountDialog { padding:18px }
+  .account-id { padding:12px; gap:10px }
+  #accountLinked { width:100%; padding-left:52px }
+}

@@ -2,11 +2,8 @@
 // again inside every RPC, even after preview and first confirmation.
 async function initTestTools({uid,rpc,openPanel,byId,solo,updateBestBadges,primary,rankStorage,keys,enableTrace}) {
   const status=await rpc('cv_test_status');
-  // CPU and diagnosis originally used browser-wide keys. Bind them to the
-  // primary account so an alternate test tab cannot erase another user's best.
-  const ownerKey='cv_local_record_owner';
-  if (primary && !localStorage.getItem(ownerKey)) localStorage.setItem(ownerKey,uid);
-  const ownsLocal=primary && localStorage.getItem(ownerKey)===uid;
+  // The primary game supplies keys already scoped to this account.
+  const ownsLocal=primary && CVAccount.initialId===uid;
   const storageFor=kind=>kind==='ranked' ? rankStorage : ownsLocal ? localStorage : null;
   for (const [kind,version] of Object.entries(status.versions || {})) {
     const storage=storageFor(kind);

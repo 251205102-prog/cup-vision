@@ -46,9 +46,9 @@ async function run(db,browser){
       if(e.message!=='ops_forbidden') errors.push(name+' '+e.message);
       return {error:{code:e.code,message:e.message}};
     }));
-    await p.addInitScript(()=>{window.supabase={createClient:()=>({
-      auth:{getSession:async()=>({data:{session:{}}})},rpc:window.rpc
-    })};});
+    await p.addInitScript(uid=>{window.supabase={createClient:()=>({
+      auth:{getSession:async()=>({data:{session:{user:{id:uid,is_anonymous:true}}}})},rpc:window.rpc
+    })};},uid);
     await p.goto(origin);
     return p;
   }

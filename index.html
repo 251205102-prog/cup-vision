@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <script>document.documentElement.dataset.theme = localStorage.getItem('cv_theme') || 'dark';</script>
+  <script src="account.js"></script>
   <title>CUP VISION — ランクマッチ・CPU対戦・デイリーチャレンジ</title>
   <meta name="description" content="コップを床の上で自由に動かして混ぜるオンライン動体視力対戦＆5項目レーダー動体視力年齢診断ゲーム（スマホ・PC対応）" />
   <meta property="og:title" content="CUP VISION — コップを目で追う対戦ゲーム" />
@@ -1160,6 +1161,27 @@
       </div>
     </div>
   </header>
+  <dialog id="accountDialog" aria-labelledby="accountHeading">
+    <div class="account-head"><h2 id="accountHeading">アカウント設定</h2>
+      <button id="accountClose" class="btn-ghost" type="button">閉じる</button>
+    </div>
+    <div class="account-id">
+      <span class="account-avatar"><i data-icon="player"></i></span>
+      <div><strong id="accountName"></strong><small id="accountType"></small></div>
+      <span id="accountLinked"></span>
+    </div>
+    <p id="accountHelp"></p>
+    <div id="accountStatus" role="status"></div>
+    <button id="accountGuest" class="btn-primary">ゲストでプレイ</button>
+    <button id="accountRetry" class="btn-primary" hidden>再読み込み</button>
+    <button id="accountLink" class="btn-primary">Googleアカウントを連携</button>
+    <div id="accountSwitch">
+      <small>別の端末で連携済みの方</small>
+      <button id="switchLogin" class="btn-ghost">Googleでログイン</button>
+    </div>
+    <button id="accountLogin" class="btn-ghost">Googleでログイン</button>
+    <button id="accountLogout" class="btn-ghost">この端末からログアウト</button>
+  </dialog>
   <dialog id="settings" aria-labelledby="settingsTitle">
     <form method="dialog"><button class="btn-ghost">閉じる</button></form>
     <h2 id="settingsTitle">設定</h2>
@@ -1189,7 +1211,7 @@
         <div class="stat"><small>勝率</small><strong id="homeWinRate"></strong><small id="homeRecordText"></small></div>
       </div>
       <button id="resumeButton" class="btn-primary" hidden>対戦に復帰する</button>
-      <div class="section-heading"><h2>プレイモード</h2><span class="player"><i data-icon="player"></i><span id="playerName"></span></span></div>
+      <div class="section-heading"><h2>プレイモード</h2><button id="accountOpen" class="player" aria-label="アカウント設定" disabled><i data-icon="player"></i><span id="playerName"></span><i data-icon="chevron"></i></button></div>
       <div class="modes">
         <button id="openRandomMatchBtn" class="mode feature">
           <span class="trails" aria-hidden="true"></span>
@@ -2059,10 +2081,20 @@
       const ELO_INIT = 1000;
       const ELO_K = 32;
 
-      const HS_NORMAL_KEY = 'cup_vision_hs_normal_v5';
-      const HS_HAZARD_KEY = 'cup_vision_hs_hazard_v5';
-      const LEGACY_HS_KEY = 'cup_vision_highscore_v4';
-      const ATTEMPT_PREFIX = 'cup_vision_f_attempt_';
+      const IS_AUTOSEARCH_TAB = (() => {
+        try {
+          const sp = new URLSearchParams(window.location.search);
+          return sp.get('autosearch') === '1' || (window.location.hash || '').includes('autosearch=1');
+        } catch {
+          return false;
+        }
+      })();
+
+      const deviceKey=key=>CVAccount.deviceKey(key,IS_AUTOSEARCH_TAB);
+      const HS_NORMAL_KEY = deviceKey('cup_vision_hs_normal_v5');
+      const HS_HAZARD_KEY = deviceKey('cup_vision_hs_hazard_v5');
+      const LEGACY_HS_KEY = deviceKey('cup_vision_highscore_v4');
+      const ATTEMPT_PREFIX = deviceKey('cup_vision_f_attempt')+'_';
       const PEER_PREFIX = 'cupvision-v4-room-';
       const MM_HUB_ID = 'cupvision-v6-mm-hub-global';
 
@@ -3202,15 +3234,6 @@
       // ==========================================================
       // Eloレーティング・連勝称号・Supabase匿名認証＆不正対策サービス
       // ==========================================================
-      const IS_AUTOSEARCH_TAB = (() => {
-        try {
-          const sp = new URLSearchParams(window.location.search);
-          return sp.get('autosearch') === '1' || (window.location.hash || '').includes('autosearch=1');
-        } catch {
-          return false;
-        }
-      })();
-
       const rankStorage = (() => {
         try {
           return IS_AUTOSEARCH_TAB ? window.sessionStorage : window.localStorage;
@@ -3219,11 +3242,14 @@
         }
       })();
 
+      const nameKey=deviceKey('cv_name');
+      // Older unsent edits had no owner. Never submit one under a different session.
+      const pendingNameKey='cv_pending_name:'+(IS_AUTOSEARCH_TAB?'tab2':CVAccount.initialId||'offline');
       const roundJournal=CVIntegrity.journal(rankStorage,args=>RankedService.sb.rpc('cv_rank_round',args));
       const roundKey=id=>'cv_rounds_'+RankedService.profile.userId+'_'+id;
-      const RANK_PROFILE_KEY = IS_AUTOSEARCH_TAB ? 'cup_vision_ranked_profile_v6_tab2' : 'cup_vision_ranked_profile_v6';
-      const RANK_ACTIVE_KEY = IS_AUTOSEARCH_TAB ? 'cup_vision_active_match_v6_tab2' : 'cup_vision_active_match_v6';
-      const RANK_SETTLED_KEY = IS_AUTOSEARCH_TAB ? 'cup_vision_settled_v6_tab2' : 'cup_vision_settled_v6';
+      const RANK_PROFILE_KEY = IS_AUTOSEARCH_TAB ? 'cup_vision_ranked_profile_v6_tab2' : deviceKey('cup_vision_ranked_profile_v6');
+      const RANK_ACTIVE_KEY = IS_AUTOSEARCH_TAB ? 'cup_vision_active_match_v6_tab2' : deviceKey('cup_vision_active_match_v6');
+      const RANK_SETTLED_KEY = IS_AUTOSEARCH_TAB ? 'cup_vision_settled_v6_tab2' : deviceKey('cup_vision_settled_v6');
 
       function makeRandomUuid() {
         if (window.crypto && typeof window.crypto.randomUUID === 'function') {
@@ -3400,7 +3426,7 @@
             this.profile.userId = makeRandomUuid();
           }
 
-          this.profile.displayName = rankStorage.getItem("cv_name") || this.profile.displayName;
+          this.profile.displayName = rankStorage.getItem(nameKey) || this.profile.displayName;
           // 前回ランクマッチ途中でタブを閉じて切断逃げした場合の未精算ペナルティ処理
           try {
             const pending = JSON.parse(rankStorage.getItem(RANK_ACTIVE_KEY) || 'null');
@@ -3439,7 +3465,7 @@
           this.profileReceivedAt = Date.now();
           if (rankDialog.open) refreshRanks();
           if (row.user_id) this.profile.userId = String(row.user_id);
-          if (row.display_name) { this.profile.displayName = String(row.display_name); rankStorage.setItem('cv_name',this.profile.displayName); }
+          if (row.display_name) { this.profile.displayName = String(row.display_name); rankStorage.setItem(nameKey,this.profile.displayName); }
           if (row.rating !== undefined) this.profile.rating = Math.max(100, Math.min(4000, Number(row.rating) || ELO_INIT));
           if (row.wins !== undefined) this.profile.wins = Math.max(0, Number(row.wins) || 0);
           if (row.losses !== undefined) this.profile.losses = Math.max(0, Number(row.losses) || 0);
@@ -3529,34 +3555,37 @@
                 autoRefreshToken: true,
                 detectSessionInUrl: false,
                 storage: authStorage,
-                storageKey: IS_AUTOSEARCH_TAB ? 'sb-cupvision-tab2-auth' : 'sb-cupvision-main-auth'
+                flowType:'pkce',
+                storageKey: IS_AUTOSEARCH_TAB ? 'sb-cupvision-tab2-auth' : CVAccount.mainKey
               }
             });
             this.sb = sb;
 
-            const {session,sessionError,signupError}=await CVIntegrity.authenticate(sb.auth,
-              IS_AUTOSEARCH_TAB?'secondary':'main', /* TURNSTILE_SITE_KEY */ "",authStorage)
-              .catch(sessionError=>({sessionError}));
+            const sitekey= /* TURNSTILE_SITE_KEY */ "";
+            const {session,sessionError,signupError,freshLogin}=await (IS_AUTOSEARCH_TAB
+              ? CVIntegrity.authenticate(sb.auth,'secondary',sitekey,authStorage)
+              : account.authenticate(sb,sitekey)).catch(sessionError=>({sessionError}));
             if (sessionError || signupError || !session) {
               if (el.homeSyncBadge) el.homeSyncBadge.textContent = serverBusy(sessionError || signupError)
                 ? busyText : '認証を確認できませんでした。接続後に再読み込みしてください。';
               return;
             }
 
-            const pendingName = rankStorage.getItem('cv_pending_name');
+            const pendingName = freshLogin ? null : rankStorage.getItem(pendingNameKey);
             const { data: profData, error: rpcErr } = await sb.rpc('cv_ensure_profile', {
               p_name: pendingName || null
             });
 
-            if (rpcErr || !profData) {
+            if (rpcErr || !profData || profData.user_id!==session.user?.id) {
               if (el.homeSyncBadge) el.homeSyncBadge.textContent = serverBusy(rpcErr) ? busyText : '💾 戦績保存ON（SQL適用でSupabase同期）';
               return;
             }
 
-            rankStorage.removeItem('cv_pending_name');
+            rankStorage.removeItem(pendingNameKey);
             this.backend = 'supabase';
             this.applyServerProfile(profData);
             await this.retrySavedResults();
+            account?.synced(profData.user_id);
             if (el.homeSyncBadge) {
               el.homeSyncBadge.textContent = '☁️ Supabaseランク同期済';
               el.homeSyncBadge.style.color = 'var(--success)';
@@ -3574,16 +3603,16 @@
         async persistDisplayName(newName) {
           const clean = (newName || '').trim().slice(0, 12);
           if (!clean) return false;
-          if (clean === this.profile.displayName && !rankStorage.getItem('cv_pending_name')) return true;
-          rankStorage.setItem('cv_pending_name',clean);
-          rankStorage.setItem('cv_name',clean);
+          if (clean === this.profile.displayName && !rankStorage.getItem(pendingNameKey)) return true;
+          rankStorage.setItem(pendingNameKey,clean);
+          rankStorage.setItem(nameKey,clean);
           if (this.backend === 'supabase') {
             const {data,error} = await this.sb.rpc('cv_ensure_profile',{p_name:clean});
             if (error || !data) return false;
-            rankStorage.removeItem('cv_pending_name');
-          } else { rankStorage.setItem('cv_pending_name',clean); }
+            rankStorage.removeItem(pendingNameKey);
+          } else { rankStorage.setItem(pendingNameKey,clean); }
           this.profile.displayName = clean;
-          rankStorage.setItem('cv_name',clean);
+          rankStorage.setItem(nameKey,clean);
           this.saveLocalProfile();
           this.refreshProfileUI();
           return true;
@@ -3676,7 +3705,12 @@
           } catch {}
         },
 
-        async settleRankedMatch({ matchId, matchSecret, myScore, oppScore, oppRating, supabaseRated, opponentDisconnected = false, selfForfeit = false }) {
+        async settleRankedMatch(args) {
+          this.sending=(this.sending||0)+1;
+          try { return await this.sendRankedResult(args); }
+          finally { this.sending--; }
+        },
+        async sendRankedResult({ matchId, matchSecret, myScore, oppScore, oppRating, supabaseRated, opponentDisconnected = false, selfForfeit = false }) {
           const ratingBefore = this.profile.rating;
           const streakBefore = this.profile.currentStreak;
           this.clearActiveRankedMatch();
@@ -4084,7 +4118,7 @@
       }
 
       const byId = id => document.getElementById(id);
-      const cpuRecordKey = 'cv_cpu_streak_v1';
+      const cpuRecordKey = deviceKey('cv_cpu_streak_v1');
       let cpu = null;
 
       function cpuStats() {
@@ -6862,7 +6896,7 @@
       async function restoreMatch() {
         let s;
         try { s=JSON.parse(sessionStorage.getItem(checkpointKey)); } catch {}
-        if (!s || (s.live.supabaseRated && (s.owner!==RankedService.profile.userId || !RankedService.sb))) return false;
+        if (!s || s.owner!==RankedService.profile.userId || (s.live.supabaseRated && !RankedService.sb)) return false;
         const {data,error}=s.live.supabaseRated ? await RankedService.sb.rpc('cv_my_match_state',{p_id:s.live.matchId,p_secret:s.live.matchSecret}) : {data:'active'};
         const budget=s.budget-(Date.now()-s.savedAt);
         if(error) return false;
@@ -9361,7 +9395,7 @@
       for (const input of [el.mmNameInput,el.liveNameInput]) {
         input.addEventListener('input',()=>{
           const name=input.value.trim();
-          if(name){rankStorage.setItem('cv_name',name);rankStorage.setItem('cv_pending_name',name);}
+          if(name){rankStorage.setItem(nameKey,name);rankStorage.setItem(pendingNameKey,name);}
         });
         input.addEventListener('change',async()=>{
           const name=input.value.trim();
@@ -9758,7 +9792,29 @@
       const tower = initTower({ready:()=>rankReady,arena,el,byId,showOnlyScreen,prepareChallengeRound,buildArenaCups,
         updateArenaControlsUI,playPattern,clearArenaPhaseTimers,makeRandomUuid,createBallSVG,
         createCupSVG,buildXIntentUrl,gameNow,wait,SFX,chatNode,busyText,serverBusy,rpc:chatRpc});
-      const rankReady = RankedService.init();
+      const account=IS_AUTOSEARCH_TAB?null:CVAccount.create({
+        service:RankedService,
+        canChange:()=>{
+          const saved=JSON.parse(localStorage.getItem(persistentKey())||'null');
+          return !el.startScreen.classList.contains('hidden') && !mm.active && !startingSearch &&
+            !arena.live.connected && !RankedService.activeMatch && !RankedService.sending &&
+            !(saved && Date.now()-saved.savedAt<saved.budget);
+        },
+        closeGame:()=>{
+          clearTimeout(chatTimer);
+          reads.clear();
+          channel=null;
+          RankedService.backend='local';
+          RankedService.sb?.removeAllChannels?.().catch(()=>{});
+          for(const dialog of document.querySelectorAll('dialog[open]'))dialog.close();
+        }
+      });
+      // Keep matchmaking and profile edits out of an unfinished identity transition.
+      const authControls=[el.startScreen,document.querySelector('.header')];
+      for(const node of authControls)node.inert=true;
+      const rankReady = RankedService.init().finally(()=>{
+        for(const node of authControls)node.inert=false;
+      });
       rankReady.then(tower.load);
       // No gameplay waits on analytics. Only coarse categories leave the browser.
       const opsEntry=byId('opsOpen');
@@ -9800,6 +9856,9 @@
         starting = true;
         try {
           await rankReady;
+          const checkpoint=JSON.parse(sessionStorage.getItem(checkpointKey)||'null');
+          if(checkpoint && RankedService.backend==='supabase' && checkpoint.owner!==RankedService.profile.userId)
+            sessionStorage.removeItem(checkpointKey);
           if (sessionStorage.getItem(checkpointKey) && RankedService.backend !== 'supabase' && navigator.onLine)
             await RankedService.init();
           if (!sessionStorage.getItem(checkpointKey)) {
