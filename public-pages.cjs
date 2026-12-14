@@ -1,7 +1,5 @@
 // Only these public build settings may be interpolated into HTML.
 const fs=require('node:fs');
-const escapeText=value=>value.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
-  .replaceAll('"','&quot;').replaceAll("'",'&#39;');
 const info={
   about:['ゲーム紹介','ABOUT','コップを目で追い、ボールの行方を見抜く無料ブラウザゲーム。'],
   terms:['利用規約','TERMS','アカウントの管理、公平に遊ぶためのルール、サービス利用上の注意をまとめています。'],
@@ -14,11 +12,6 @@ module.exports=function pages(index){
   const email=(process.env.CV_CONTACT_EMAIL||'').trim();
   if(email && (email.length>254 || !/^[a-z0-9_+-]+(?:\.[a-z0-9_+-]+)*@[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$/i.test(email)))
     throw Error('Invalid public CV_CONTACT_EMAIL');
-  const fields=[['運営者','CV_OPERATOR_NAME'],['住所','CV_OPERATOR_ADDRESS'],['代表者','CV_OPERATOR_REPRESENTATIVE']];
-  const operator=fields.map(([name,key])=>{
-    const value=(process.env[key]||'').trim();
-    return value?'<dt>'+name+'</dt><dd>'+escapeText(value)+'</dd>':'';
-  }).join('');
   const contact=email?`<p>次のメールアドレスで受け付けます。リンクを押すとメールアプリが開きます。内容を確認し、ご自身で送信してください。</p>
     <a class="mail" href="mailto:${email}">${email} ↗</a>`:
     '<p class="notice"><strong>現在、窓口は準備中です。</strong> 送信先はまだ設定されていません。このページからメールの送信や請求の受付はできません。</p>';
@@ -28,8 +21,7 @@ module.exports=function pages(index){
     const file=key+'.html';
     const links=Object.entries(info).map(([id,[name]])=>
       `<a href="/${id}.html"${key===id?' aria-current="page"':''}>${name}</a>`).join('');
-    const content=fs.readFileSync(file,'utf8').replace('<!-- CONTACT -->',()=>contact)
-      .replace('<!-- OPERATOR -->',()=>operator?`<dl>${operator}</dl>`:'<p>運営者の氏名または名称・住所などの公開情報は準備中です。</p>');
+    const content=fs.readFileSync(file,'utf8').replace('<!-- CONTACT -->',()=>contact);
     const sections=Array.from(content.matchAll(/<section id="([a-z-]+)">\s*<h2>([^<]+)<\/h2>/g));
     const toc=sections.map(([,id,t],i)=>`<a href="#${id}"><span>${String(i+1).padStart(2,'0')}</span>${t}</a>`).join('');
     const main=key==='about'?content:`<div class="intro"><small>${label}${key==='terms'?'　/　Ver. '+edition:''}</small>

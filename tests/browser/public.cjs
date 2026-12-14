@@ -46,11 +46,19 @@ async function test(browser){
       assert.deepEqual(await p.evaluate(()=>Array.from(document.links).filter(a=>a.pathname===location.pathname &&
         a.hash&&!document.getElementById(a.hash.slice(1))).map(a=>a.hash)),[]);
       if(width===1366 && key==='terms' || width===390 && key==='contact')await p.click('#mode');
-      if(width===1366 && ['about','privacy'].includes(key) || width===820 && key==='terms'||width===390&&key==='contact')
+      if(width===1366 && ['about','privacy'].includes(key) || width===820 && key==='terms'||width===390&&key==='contact'){
+        if(key==='privacy'||key==='contact')await p.locator('#operator').evaluate(el=>el.scrollIntoView());
         await snap(key);
+      }
       if(width===1366 && key==='privacy' || width===390 && key==='contact')await p.click('#mode');
     }
   }
+  await visit('privacy.html#operator');
+  await p.tap('#operator a[href="/contact.html#operator"]');
+  await p.waitForURL('**/contact.html#operator');
+  await p.tap('#operator a[href="#desk"]');
+  await p.waitForURL('**/contact.html#desk');
+  assert.equal(await p.evaluate(()=>window.clients),0);
   assert.equal(files.some(n=>n.endsWith('.js')&&n!=='public.js'),false);
   await p.setViewportSize({width:390,height:844});
   await visit('?autosearch=1');
