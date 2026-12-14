@@ -33,7 +33,7 @@ if (process.env.CV_TEST_TOOLS === '1') {
       }).catch(()=>console.warn('テスト機能を初期化できませんでした。'));`);
 }
 const files = new Set(['index.html','operations.js','operations.css','vendor/peerjs.LICENSE','vendor/supabase.LICENSE']);
-const allowed = new Set(['integrity.js','cpu.js','ranks.js','tower.js','tunnel.js','skins.js','motion.js','vision.css',
+const allowed = new Set(['account.js','integrity.js','cpu.js','ranks.js','tower.js','tunnel.js','skins.js','motion.js','vision.css',
   'vendor/peerjs-1.5.4.min.js','vendor/supabase-2.120.0.js']);
 if (process.env.CV_TEST_TOOLS === '1') allowed.add('test-tools.js');
 for (const [tag,src] of html.matchAll(/<(?:script|link|img)\b[^>]*?\b(?:src|href)="([^"]+)"[^>]*>/gi)) {

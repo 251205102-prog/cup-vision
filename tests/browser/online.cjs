@@ -68,7 +68,7 @@ async function run(db,browser) {
       const {rows}=await tx.query('select * from '+name+'('+params+')',values);
       return {data:rows[0]?.[name] ?? null};
     }).catch(e=>{errors.push(name+': '+e.message);return {error:{message:e.message}};}));
-    await page.addInitScript(delay=>{
+    await page.addInitScript(({delay,uid})=>{
       sessionStorage.setItem('cv_net_debug','1');
       window.traceReasons=[];
       const debug=console.debug;
@@ -76,7 +76,7 @@ async function run(db,browser) {
         if(label==='[CV network]') window.traceReasons.push(rest[0].reason);
         else debug(label,...rest);
       };
-      window.supabase={createClient:()=>({auth:{getSession:async()=>({data:{session:{}}})},rpc:window.rpc})};
+      window.supabase={createClient:()=>({auth:{getSession:async()=>({data:{session:{user:{id:uid,is_anonymous:true}}}})},rpc:window.rpc})};
       const send=BroadcastChannel.prototype.postMessage;
       window.sent=[];
       window.delayedReveals=0;
@@ -103,7 +103,7 @@ async function run(db,browser) {
         }
         return send.call(this,m);
       };
-    },delay);
+    },{delay,uid:ids[i].id});
   }
   const phase=(p,label)=>p.waitForFunction(s=>document.querySelector('#floorPhaseBadge')?.textContent.includes(s),label);
   const click=(p,selector)=>p===pc?p.click(selector):p.locator(selector).first().tap();

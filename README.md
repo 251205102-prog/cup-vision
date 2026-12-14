@@ -2,6 +2,10 @@
 
 公開先は [CUP VISION](https://cup-vision.unkn0wn-games.workers.dev/) です。
 
+## 公開前対策 第4弾（任意のGoogle連携）
+
+[Google Cloud・Supabaseの設定、引き継ぎ、復旧手順](ACCOUNT.md) を参照してください。第3弾まで適用済みなら追加SQLは不要です。既存のゲストはホームのニックネームから「Googleアカウントを連携」を選びます。公開審査とポリシーの準備が終わるまではテスト段階です。
+
 ## 公開前対策 第3弾（運営管理）
 
 第2弾の必須化と PR #14 適用後は [運営管理の導入と復旧手順](OPERATIONS.md) の差分だけを使います。管理者は SQL Editor で個別登録します。開発用リセットとは別の権限です。
