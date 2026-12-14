@@ -109,6 +109,7 @@ async function run(db,browser) {
   const click=(p,selector)=>p===pc?p.click(selector):p.locator(selector).first().tap();
   try {
     await pc.goto(origin);
+    await pc.click('#agreeTerms');
     await pc.click('#openRandomMatchBtn');
     await pc.click('#startRandomSearchBtn');
     await touch.goto(origin+'/?autosearch=1');

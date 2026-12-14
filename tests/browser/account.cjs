@@ -97,6 +97,7 @@ async function run(browser){
       }
     },{key,s:session(initial)});
     await p.goto(origin);
+    await p.click('#agreeTerms');
     return p;
   };
   const sync=p=>p.waitForFunction(()=>document.querySelector('#homeSyncBadge')?.textContent.includes('同期済'));

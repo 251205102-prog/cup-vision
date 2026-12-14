@@ -509,3 +509,24 @@ dialog:has(> #brandHome):not(#chatDialog) {
   .account-id { padding:12px; gap:10px }
   #accountLinked { width:100%; padding-left:52px }
 }
+
+/* Public information and the versioned pre-play agreement */
+.info-links { display:flex; align-items:center; justify-content:center; gap:6px 18px; flex-wrap:wrap; margin-top:12px }
+.info-links a,.light-note a,.play-health,#termsGate a { color:var(--accent); text-underline-offset:3px; font-size:13px }
+.info-links a,.play-health,.gate-back { padding:10px 0 }
+footer.info-links { margin:0; padding:12px 0 18px; border-top:1px solid var(--border) }
+footer.info-links a { color:var(--text-muted); text-decoration:none }
+footer.info-links a:hover { color:var(--accent); text-decoration:underline }
+.play-health,.gate-back { display:block; text-align:center; line-height:1.55 }
+#termsGate { width:min(92vw,440px); padding:22px; max-height:91dvh; text-align:left; overflow:auto }
+#termsGate .gate-brand { color:var(--accent); font-weight:950; letter-spacing:1px; font-style:italic }
+#termsGate h2 { margin:4px 0 10px; font-size:22px }
+#termsGate p { font-size:14px; margin:9px 0 }
+#termsGate .gate-warning { padding:13px; border-radius:12px; background:var(--surface-soft) }
+#termsGate strong { color:var(--text) }
+#termsGate .info-links { margin:0; font-weight:700 }
+#agreeTerms { min-height:48px; width:100%; margin-top:6px }
+#termsGate .gate-back { color:var(--text-muted); margin-top:5px }
+@media(max-width:480px){ #termsGate { padding:16px } .info-links { gap:2px 12px } footer.info-links { display:grid; grid-template-columns:1fr 1.6fr; text-align:center } }
+.stage-health { font-size:13px; color:var(--text-muted); width:100% }
+.stage-health summary { padding:12px 0; text-align:center; cursor:pointer }

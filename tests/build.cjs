@@ -12,8 +12,8 @@ test('Workers headers match actual scripts and a release after a test build is c
   for(const file of ['assets','vendor',...fs.readdirSync('.').filter(n=>/\.(js|css|html)$/.test(n))]){
     fs.cpSync(file,path.join(cwd,file),{recursive:true,filter:n=>!n.includes('node_modules')});
   }
-  const build=(flag,sitekey='')=>execFileSync(process.execPath,[path.resolve('build.cjs')],{
-    cwd,env:{...process.env,CV_TEST_TOOLS:flag,CV_TURNSTILE_SITE_KEY:sitekey},stdio:'pipe'});
+  const build=(flag,sitekey='',publicSettings={})=>execFileSync(process.execPath,[path.resolve('build.cjs')],{
+    cwd,env:{...process.env,CV_CONTACT_EMAIL:'',CV_OPERATOR_NAME:'',...publicSettings,CV_TEST_TOOLS:flag,CV_TURNSTILE_SITE_KEY:sitekey},stdio:'pipe'});
   const dist=path.join(cwd,'dist');
   const read=file=>fs.readFileSync(path.join(dist,file),'utf8');
   for (const flag of ['1','']) {
@@ -35,6 +35,20 @@ test('Workers headers match actual scripts and a release after a test build is c
     assert.equal(fs.readdirSync(dist,{recursive:true}).some(n=>/\.(sql|json|env|pem|key|map)$/i.test(n)),false);
   }
   assert.doesNotMatch(read('_headers'),/challenges\.cloudflare/);
+  for(const key of ['terms','privacy','about','contact']){
+    const page=read(key+'.html');
+    assert.match(page,/<html lang="ja">/);
+    assert.doesNotMatch(page,/account.js|createClient|turnstile\.render|sb-cupvision/);
+    for(const [,src] of page.matchAll(/(?:src|href)="\/([^"#?]+)/g))read(src);
+  }
+  assert.doesNotMatch(read('contact.html'),/mailto:/);
+  assert.match(read('contact.html'),/窓口は準備中/);
+  assert.match(read('terms.html'),/Ver. 1\.0/);
+  build('','',{CV_CONTACT_EMAIL:'help@example.invalid',CV_OPERATOR_NAME:'<i>test</i>'});
+  assert.match(read('contact.html'),/href="mailto:help@example.invalid"/);
+  assert.match(read('contact.html'),/&lt;i&gt;test/);
+  assert.doesNotMatch(read('contact.html'),/窓口は準備中/);
+  assert.throws(()=>build('','',{CV_CONTACT_EMAIL:'bad@example.invalid?bcc=other'}),/Invalid public/);
   const sitekey='1x00000000000000000000AA';
   build('1',sitekey);
   assert.ok(read('index.html').includes(sitekey));
