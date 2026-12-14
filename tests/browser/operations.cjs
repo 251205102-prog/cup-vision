@@ -50,6 +50,7 @@ async function run(db,browser){
       auth:{getSession:async()=>({data:{session:{user:{id:uid,is_anonymous:true}}}})},rpc:window.rpc
     })};},uid);
     await p.goto(origin);
+    await p.click('#agreeTerms');
     return p;
   }
   const guest=await setup(developer);

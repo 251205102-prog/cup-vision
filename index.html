@@ -1161,6 +1161,16 @@
       </div>
     </div>
   </header>
+  <dialog id="termsGate" data-version="1.0" aria-labelledby="gateTitle">
+    <small class="gate-brand">CUP VISION</small>
+    <h2 id="gateTitle">プレイ前の確認</h2>
+    <p>無料で遊べます。未成年の方は保護者と一緒に内容を確認し、同意を得てください。</p>
+    <p class="gate-warning"><strong>光刺激にご注意ください</strong><br>高速移動やフラッシュ、暗転により、光過敏性発作が起こるおそれがあります。体調に異変を感じたらすぐに中止してください。<br><a href="/about.html#health" target="_blank" rel="noopener noreferrer">健康上の注意と軽減設定</a></p>
+    <nav class="info-links" aria-label="プレイ前の公開情報"><a href="/terms.html" target="_blank" rel="noopener noreferrer">利用規約</a>　<a href="/privacy.html" target="_blank" rel="noopener noreferrer">プライバシーポリシー</a></nav>
+    <p>規約への同意はこのブラウザに保存します。個人情報の取り扱いについて別途必要な同意は含みません。</p>
+    <button type="button" id="agreeTerms" class="btn-primary">利用規約に同意して進む</button>
+    <a class="gate-back" href="/about.html">同意せずゲーム紹介へ</a>
+  </dialog>
   <dialog id="accountDialog" aria-labelledby="accountHeading">
     <div class="account-head"><h2 id="accountHeading">アカウント設定</h2>
       <button id="accountClose" class="btn-ghost" type="button">閉じる</button>
@@ -1181,6 +1191,7 @@
     </div>
     <button id="accountLogin" class="btn-ghost">Googleでログイン</button>
     <button id="accountLogout" class="btn-ghost">この端末からログアウト</button>
+    <nav class="info-links" aria-label="アカウントと公開情報"><a href="/terms.html" target="_blank" rel="noopener noreferrer">利用規約</a>　<a href="/privacy.html" target="_blank" rel="noopener noreferrer">プライバシーポリシー</a></nav>
   </dialog>
   <dialog id="settings" aria-labelledby="settingsTitle">
     <form method="dialog"><button class="btn-ghost">閉じる</button></form>
@@ -1191,6 +1202,7 @@
     <label>サウンド<input id="sounds" type="checkbox" checked></label>
     <label>光刺激を軽減<input type="checkbox" id="softFlash"></label>
     <p>フラッシュ妨害でステージが一時的に明るくなります。「光刺激を軽減」で白い光を抑え、視野狭窄（TUNNEL VISION）による明暗差も和らげます。</p>
+    <a class="play-health" href="/about.html#health" target="_blank" rel="noopener noreferrer">光過敏性発作など健康上の注意を確認する</a>
     <span id="homeSyncBadge" class="pill">レート同期準備中…</span>
   </dialog>
   <dialog id="tiers" aria-labelledby="tierHeading">
@@ -1271,7 +1283,11 @@
           </div>
           <div id="importError" class="hidden" style="font-size:12px; color:var(--danger); font-weight:700;"></div>
         </div>
-      <small class="light-note">フラッシュ妨害には光刺激があります。設定から軽減できます。</small>
+      <small class="light-note">高速移動・フラッシュ・暗転があります。<a href="/about.html#health">光刺激と体調について</a></small>
+      <footer class="info-links">
+        <a href="/about.html">ゲーム紹介</a><a href="/terms.html">利用規約</a>
+        <a href="/privacy.html">プライバシーポリシー</a><a href="/contact.html">お問い合わせ</a>
+      </footer>
     </section>
     <section id="visionMenu" class="card hidden">
         <h2 class="mode-title vision">視覚診断<img src="assets/vision.webp" alt=""></h2>
@@ -1301,6 +1317,7 @@
           <button id="startStandardBtn" class="btn-primary" type="button">診断を開始</button>
           <button id="startPracticeBtn" class="btn-secondary" type="button" style="flex:0.48;">ゆっくり練習</button>
         </div>
+      <a class="play-health" href="/about.html#health" target="_blank" rel="noopener noreferrer">視覚診断は娯楽用です。光刺激・体調についての注意 ↗</a>
     </section>
 
     <section id="towerMenu" class="card hidden">
@@ -1314,6 +1331,7 @@
       <small>新しい挑戦は現行ルールで集計します。最高記録と獲得済みスキンは引き継がれます。</small>
       <small>到達階、到達時の残りライフ、正解した問題の合計回答時間の順で比較します。</small>
       <div id="towerPlace" role="status"></div><ol id="towerBoard"></ol>
+      <a class="play-health" href="/about.html#health" target="_blank" rel="noopener noreferrer">光刺激・体調についての注意 ↗</a>
     </section>
     <section id="towerResult" class="card hidden">
       <h2 class="mode-title tower">VISION TOWER<img src="assets/tower.webp" alt=""></h2>
@@ -1343,6 +1361,7 @@
       <div id="dailyStatus" role="status"></div>
       <ol id="dailyList"></ol>
       <button id="refreshDaily" class="btn-ghost">ランキングを更新</button>
+      <a class="play-health" href="/about.html#health" target="_blank" rel="noopener noreferrer">光刺激・体調についての注意 ↗</a>
     </section>
     <section id="cpuMenu" class="card hidden">
       <h2 class="mode-title bot">CPU対戦<img src="assets/cpu.webp" alt=""></h2>
@@ -1354,6 +1373,7 @@
         <button id="cpuPractice" class="btn-secondary">このレベルで練習</button>
       </div>
       <small>記録はこのブラウザに保存されます。練習は連勝記録の対象外です。CPU戦でオンラインレートは変動しません。</small>
+      <a class="play-health" href="/about.html#health" target="_blank" rel="noopener noreferrer">光刺激・体調についての注意 ↗</a>
     </section>
     <section id="cpuResult" class="card hidden">
       <p id="cpuMode"></p><h2 id="cpuOutcome"></h2>
@@ -1438,6 +1458,7 @@
           </button>
         </div>
       </div>
+      <a class="play-health" href="/about.html#health" target="_blank" rel="noopener noreferrer">光刺激・体調についての注意 ↗</a>
     </section>
 
     <!-- ==========================================
@@ -1493,6 +1514,7 @@
           <div id="liveJoinStatus" style="font-size:12px; color:var(--text-muted); font-weight:600;"></div>
         </div>
       </div>
+      <a class="play-health" href="/about.html#health" target="_blank" rel="noopener noreferrer">光刺激・体調についての注意 ↗</a>
     </section>
 
     <!-- ==========================================
@@ -1755,6 +1777,11 @@
           </div>
         </div>
       </div>
+      <details class="stage-health">
+        <summary>光刺激と体調について（ゲームは進行します）</summary>
+        <p>高速移動や明暗の変化で光過敏性発作が起こるおそれがあります。こまめに休憩し、目の疲れ、頭痛、めまいなどを感じたら直ちに中止してください。視覚診断は娯楽用です。</p>
+        <a class="play-health" href="/about.html#health" target="_blank" rel="noopener noreferrer">詳しい注意事項を別のタブで開く ↗</a>
+      </details>
     </section>
 
     <!-- ==========================================
@@ -1783,6 +1810,7 @@
       <button id="acceptChallengeBtn" class="btn-primary" type="button" style="font-size:16px; padding:15px;">
         🔥 挑戦を受ける！（当てる側でスタート）
       </button>
+      <a class="play-health" href="/about.html#health" target="_blank" rel="noopener noreferrer">光刺激・体調についての注意 ↗</a>
     </section>
 
     <!-- ==========================================
@@ -1828,6 +1856,11 @@
           </div>
         </div>
       </div>
+      <details class="stage-health">
+        <summary>光刺激と体調について（ゲームは進行します）</summary>
+        <p>高速移動や明暗の変化で光過敏性発作が起こるおそれがあります。こまめに休憩し、目の疲れ、頭痛、めまいなどを感じたら直ちに中止してください。視覚診断は娯楽用です。</p>
+        <a class="play-health" href="/about.html#health" target="_blank" rel="noopener noreferrer">詳しい注意事項を別のタブで開く ↗</a>
+      </details>
     </section>
 
     <!-- ==========================================
@@ -9812,7 +9845,23 @@
       // Keep matchmaking and profile edits out of an unfinished identity transition.
       const authControls=[el.startScreen,document.querySelector('.header')];
       for(const node of authControls)node.inert=true;
-      const rankReady = RankedService.init().finally(()=>{
+      // Acknowledgement is local to this browser and edition. Reading a page
+      // never accepts it. Hold all startup paths, including room URLs and 2P.
+      function confirmTerms(){
+        const gate=byId('termsGate'), version=gate.dataset.version;
+        const key='cv_terms_version';
+        try { if(localStorage.getItem(key)===version)return Promise.resolve(); } catch {}
+        return new Promise(resolve=>{
+          gate.oncancel=event=>event.preventDefault();
+          byId('agreeTerms').onclick=()=>{
+            try { localStorage.setItem(key,version); } catch {}
+            gate.close();
+            resolve();
+          };
+          gate.showModal();
+        });
+      }
+      const rankReady = confirmTerms().then(()=>RankedService.init()).finally(()=>{
         for(const node of authControls)node.inert=false;
       });
       rankReady.then(tower.load);
@@ -9849,7 +9898,7 @@
         finally { opsEntry.disabled=false; }
       };
       // TEST_TOOLS_INIT
-      window.addEventListener('hashchange', checkStartupUrl);
+      window.addEventListener('hashchange',()=>rankReady.then(checkStartupUrl));
       let starting = false;
       async function startFromLocation() {
         if (starting || arena.live.connected) return;
