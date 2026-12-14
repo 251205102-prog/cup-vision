@@ -54,6 +54,7 @@ const CVAccount = (() => {
       by('accountLink').hidden=by('accountSwitch').hidden=!guest;
       by('accountLogin').hidden=!!user;
       by('accountLogout').hidden=!linked;
+      by('deletionOpen').hidden=!user;
       by('accountGuest').hidden=!!user;
       by('accountRetry').hidden=true;
       by('accountClose').hidden=!user;
@@ -214,6 +215,81 @@ const CVAccount = (() => {
     // A restored document must re-check the session before resuming play.
     window.addEventListener('pagehide',()=>release?.());
     window.addEventListener('pageshow',e=>{if(e.persisted)location.reload();});
+    // Load only on demand. A failed write may already have reached the server.
+    const removal=by('deletionDialog'), action=by('deletionAction'), confirmation=by('deletionConfirm');
+    const requestStatus=by('deletionStatus');
+    const requestStates={none:'申請なし',pending:'受付済み',checking:'確認中',held:'保留中',
+      cancelled:'取消済み',withdrawn:'運営者による取消済み'};
+    let latest, loading=false;
+    removal.oncancel=e=>{if(loading)e.preventDefault();};
+    by('deletionClose').onclick=()=>removal.close();
+    function showRequest(row){
+      if(!row||!Object.hasOwn(requestStates,row.state))throw Error('unexpected_status');
+      latest=row;
+      requestStatus.textContent=requestStates[row.state]+(row.requested_at?
+        '　受付 '+new Date(row.requested_at).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'})+' JST':'');
+      if(row.id){
+        const ref=document.createElement('small');
+        ref.textContent='申請番号　'+row.id;
+        requestStatus.append(ref);
+      }
+      action.textContent=['none','cancelled','withdrawn'].includes(row.state)?'削除申請の確認へ':'申請の取消へ';
+      action.hidden=false;
+    }
+    async function requestUpdate(kind){
+      if(loading||!user||leaving)return;
+      loading=true;
+      confirmation.hidden=action.hidden=true;
+      by('deletionClose').disabled=true;
+      requestStatus.textContent=kind==='status'?'受付状況を確認中…':'送信中…';
+      const owner=user.id;
+      const run=async()=>{
+        await current(owner);
+        if(!canChange()||leaving||service.profile.userId!==owner)throw Error('busy');
+        const call=sb.rpc('cv_deletion_request',{p_action:kind,p_request:kind==='status'?null:latest.id});
+        const controller=new AbortController();
+        const timeout=setTimeout(()=>controller.abort(),15000);
+        try{
+          const row=await get(call.abortSignal?call.abortSignal(controller.signal):call);
+          await current(owner);
+          if(!leaving)showRequest(row);
+        }finally{clearTimeout(timeout);}
+      };
+      try{
+        if(kind==='status')await run();
+        else await exclusive(run);
+      }catch(e){
+        latest=null;
+        requestStatus.textContent=e.message==='tabs'?otherTab:e.code==='PT429'?'少し待ってから再確認してください。':
+          e.message==='busy'?'対戦や結果の送信が終わってからお試しください。':
+          '受付状況を確認できません。再送する前に最新の状態を確認してください。';
+        action.textContent='状況を再確認';action.hidden=false;
+      }finally{
+        loading=false;
+        by('deletionClose').disabled=false;
+        removal.scrollTop=0;
+      }
+    }
+    by('deletionOpen').onclick=()=>{
+      if(!user||working||leaving||removal.open)return;
+      by('deletionOwner').textContent=service.profile.displayName+'（'+by('accountType').textContent+'）';
+      latest=null;
+      action.hidden=confirmation.hidden=true;
+      removal.showModal();
+      requestUpdate('status');
+    };
+    const withdrawing=()=>['pending','checking','held'].includes(latest?.state);
+    action.onclick=()=>{
+      if(!latest)return requestUpdate('status');
+      by('deletionPrompt').textContent=withdrawing()?'現在の削除申請を取り消しますか？':
+        '失われるデータを確認し、このアカウントの削除を申請しますか？';
+      by('deletionSend').textContent=withdrawing()?'申請を取り消す':'内容を確認して削除を申請する';
+      action.hidden=true;confirmation.hidden=false;by('deletionBack').focus();
+    };
+    by('deletionBack').onclick=()=>{confirmation.hidden=true;action.hidden=false;action.focus();};
+    by('deletionSend').onclick=()=>{
+      if(latest&&!confirmation.hidden)requestUpdate(withdrawing()?'cancel':'submit');
+    };
     by('accountLink').onclick=()=>begin('link');
     by('switchLogin').onclick=by('accountLogin').onclick=()=>begin('login');
     by('accountLogout').onclick=()=>{if(google(user))begin('logout');};

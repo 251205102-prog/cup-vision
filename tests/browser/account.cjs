@@ -24,6 +24,7 @@ function session(uid){
 }
 async function run(browser){
   const errors=[],writes=[],retries=[],loads=[];
+  let removal={id:null,state:'none'};
   let signups=0,exchanges=0,logouts=0,challenge,answer,fail=false,wrongOrigin=false;
   const setup=async(width,height,initial)=>{
     const ctx=await browser.newContext({hasTouch:true,viewport:{width,height},serviceWorkers:'block'});
@@ -82,6 +83,18 @@ async function run(browser){
         if(rpc==='cv_collection'){
           loads.push(uid);return reply({equipped:uid===A?'GOLD':'DEFAULT',skins:[]});
         }
+        if(rpc==='cv_deletion_request'){
+          assert.equal(uid,A);
+          assert.deepEqual(Object.keys(args).sort(),['p_action','p_request']);
+          if(args.p_action==='submit'){
+            assert.equal(args.p_request,removal.id);
+            removal={id:id(112),state:'pending',requested_at:'2026-01-01T00:00:00Z'};
+          }else if(args.p_action==='cancel'){
+            assert.equal(args.p_request,removal.id);
+            removal.state='cancelled';
+          }else assert.equal(args.p_action,'status');
+          return reply(removal);
+        }
         if(rpc==='cv_activity')return reply({id:uid,admin:uid===A});
         if(['cv_forfeit_active_match','cv_submit_ranked_result','cv_rank_round'].includes(rpc))retries.push(uid);
         return reply(rpc==='cv_test_status'?{}:[]);
@@ -126,11 +139,19 @@ async function run(browser){
   };
   const p=await setup(390,844);
   await snap(p,'welcome-phone');assert.equal(signups,0);
+  assert.equal(await p.isVisible('#deletionOpen'),false);
   await p.tap('#accountGuest');await name(p,'ナツメ');
   assert.equal(signups,1);
   await p.click('#accountOpen');
   await snap(p,'guest-phone');
   assert.equal(await p.isVisible('#accountLogout'),false);
+  await p.tap('#deletionOpen');await p.tap('#deletionAction');
+  assert.equal(removal.state,'none');
+  assert.ok(await p.locator('#deletionDialog').evaluate(d=>d.clientWidth>=d.scrollWidth-1));
+  if(process.env.CV_SCREENSHOTS)await p.screenshot({path:path.join(process.env.CV_SCREENSHOTS,'request-phone.png')});
+  await p.tap('#deletionSend');
+  await p.locator('#deletionStatus').filter({hasText:'受付済み'}).waitFor();
+  await p.tap('#deletionClose');
   wrongOrigin=true;
   await p.tap('#accountLink');await p.getByText(/認証を確認できませんでした/).waitFor();
   assert.equal(p.url(),origin+'/');
@@ -169,6 +190,12 @@ async function run(browser){
   await pc.waitForSelector('#opsOpen');
   assert.doesNotMatch(await pc.evaluate(k=>localStorage[k].includes('discard-me')?'leak':'ok',key),/leak/);
   await snap(pc,'linked-desktop');
+  await pc.click('#deletionOpen');await pc.locator('#deletionStatus').filter({hasText:'受付済み'}).waitFor();
+  await pc.click('#deletionAction');await pc.click('#deletionSend');
+  await pc.locator('#deletionStatus').filter({hasText:'取消済み'}).waitFor();
+  await pc.click('#deletionAction');await pc.click('#deletionSend');
+  await pc.locator('#deletionStatus').filter({hasText:'受付済み'}).waitFor();
+  await pc.click('#deletionClose');
   pc.once('dialog',d=>d.accept());await pc.click('#accountLogout');
   await pc.waitForSelector('#accountGuest');assert.equal(logouts,1);assert.equal(signups,1);
   assert.equal(await pc.evaluate(k=>localStorage.getItem(k),key),null);
