@@ -1,5 +1,7 @@
 # Windows で PR #20 を隔離検証する
 
+[第7弾の管理者MFA手順](ADMIN_MFA.md) と併用する。初回のインストールと展開は下記1〜3に従う。ps1に制限がある場合は4のスクリプトを飛ばし、npm.cmd と node の2コマンドを使う。ポリシー変更は不要。
+
 ## まず使う方法　PowerShell と Docker Desktop
 
 **本番、バックアップ v5、既存の PR #19 フォルダと DB、55421 番の API は使用しない。** この試験は毎回、架空アカウントだけで開始する。Google への接続や実際のプロジェクト設定は不要。既存の Supabase を停止・初期化する必要もない。
@@ -27,7 +29,7 @@ Get-Content -LiteralPath .\tools\Test-Erasure.ps1
 .\tools\Test-Erasure.ps1
 ```
 
-スクリプトがポリシーで実行できない場合に限り、同じ事前確認後に次を実行する。
+**ps1制限のあるPCでの推奨手順**。同じ事前確認後、tools フォルダが見える展開先のルートで次を実行する。
 
 ```powershell
 npm.cmd ci --prefix tools --ignore-scripts --no-fund --no-audit
@@ -37,6 +39,17 @@ if ($LASTEXITCODE -ne 0) { throw 'Lab failed' }
 ```
 
 初回は Docker Hub、GHCR、npm、GitHub と Alpine のパッケージ配布元への通信が必要。Docker イメージはダイジェスト、wal2json のソースは SHA-256 で固定している。Windows では一時 DB コンテナ内で gcc と musl-dev を導入し、論理デコード用プラグインをビルドする。ホスト側のファイルはマウントしない。ランダム名のネットワークとループバックの空きポートを使う。発行する鍵と DB は使い捨てで、管理用の永続台帳や本物の設定は読まない。ローカル模擬用の検証フラグを実環境にコピーしない。
+
+### 第7弾の追加確認
+
+実際のローカルAuthでコードが更新されるのを待つため、数十秒間出力がないことが複数回ある。マシンの時刻同期を確認し、初回のイメージ取得とは別に数分以上確保する。認証アプリ・コードの手入力は不要。コード、JWT、QRをログに出さない。以下も全て確認する。
+
+- `PASS real TOTP enrollment` と `PASS refreshed AAL2`
+- `PASS no DELETE` と `PASS Admin API erasure`
+- `PASS expired worker proof stopped` と `PASS isolated solo approval`
+- `PASS owner suspension, lost factor removal, re-enrollment, recovery and revocation`
+
+コード拒否で停止したら Windows の設定 → 時刻と言語 → 日付と時刻 → 今すぐ同期。Docker Desktopの時刻と空き容量も確認し、新しい一括試験でやり直す。既存の別プロジェクトを止めたり、認証チェックを緩めない。試験の途中で終了したら管理用の永続台帳は作られない。Windows一括検証には別途Playwrightが必要なブラウザ試験とLinuxのファイル権限試験は含まれない。
 
 ### 判定とエラー時の対応
 
@@ -53,7 +66,7 @@ docker network ls --filter 'name=cv20-'
 
 ## 永続台帳を使う別試験　専用 WSL 2 端末のみ
 
-ここからは二人運営の隔離先での手順。**Windows ネイティブでは永続台帳を操作しない。** PowerShell の試験には不要。WSL にもアクセスできる Windows 管理者を信頼できなければ専用 Linux 端末を使う。
+ここからは二人運営または承認済みの一人運営の隔離先での手順。**Windows ネイティブでは永続台帳を操作しない。** PowerShell の試験には不要。WSL にもアクセスできる Windows 管理者を信頼できなければ専用 Linux 端末を使う。
 
 1. 必要なら管理者 PowerShell で `wsl --install -d Ubuntu` を実行し再起動。一般ユーザーを作成し `wsl --list --verbose` で VERSION 2 を確認する。Ubuntu 内に公式 Linux 用 Node.js 22 以上と npm を導入する。例として [Node.js 公式バイナリ](https://nodejs.org/dist/) の該当 CPU 版を選び、署名済み SHASUMS256 と照合後に展開し bin に PATH を通す。Windows 側の node.exe を使わない。検証したソース一式を Linux 側のホーム直下へコピーする。専用の暗号化領域と暗号化した別媒体の保管体制がない場合はここで停止。
 2. 以下は Ubuntu のリポジトリ直下で実行する。所有者本人だけがアクセスできる Linux 領域を使う。/mnt/c、ネットワークドライブ、シンボリックリンク、共有ファイルは使わない。鍵と台帳をリポジトリに置かない。
@@ -79,5 +92,5 @@ export CV_ISOLATED_REF='<照合済みの隔離先20文字>'
 | adminKey | 同じ隔離先のサーバー専用 service_role JWT |
 | probe / marker | 専用の架空 Auth ユーザー UUID と個別のランダム UUID。隔離先の Auth Admin で事前に app_metadata.cv_erasure_probe に後者を設定し、DB 側と照合する。通常の user_metadata は使わない。複製先では必ず作り直す |
 
-4. [適用条件](ERASURE.md)を満たす架空環境だけで進む。初回に限り `node tools/erasure.cjs init` で `Ledger initialized` を確認する。既存台帳の再初期化は禁止。`node tools/erasure.cjs preflight` が `DB and Auth probe matched` を返すこと。DB は db.参照値.supabase.co の 5432 へ TLS 直結、Auth は同じ参照値の HTTPS へ接続する。IPv6、CA、プローブ、権限、接続エラーなら停止し、DSN 差替え等で回避しない。本人確認、二者承認、外部照合値保管を完了後、単一端末から直列で `node tools/erasure.cjs run <申請番号>`。正常時は `verified`。失敗時は再初期化せず [中断時の手順](ERASURE.md) に従う。
+4. [適用条件](ERASURE.md)を満たす架空環境だけで進む。初回に限り `node tools/erasure.cjs init` で `Ledger initialized` を確認する。既存台帳の再初期化は禁止。`node tools/erasure.cjs preflight` が `DB and Auth probe matched` を返すこと。DB は db.参照値.supabase.co の 5432 へ TLS 直結、Auth は同じ参照値の HTTPS へ接続する。IPv6、CA、プローブ、権限、接続エラーなら停止し、DSN 差替え等で回避しない。本人確認、方式に応じた承認と追加認証、外部照合値保管を完了後、単一端末から直列で `node tools/erasure.cjs run <申請番号>`。正常時は `verified`。失敗時は再初期化せず [中断時の手順](ERASURE.md) に従う。
 5. 復元照合はネットワークを隔離した別環境で行う。同じ project、file、anchor、key と **そのローカル復元 DB のみの** password、整数の restorePort を指定した別の 0600 設定へ CV_CONFIG_FILE を切り替える。adminKey を含めない。WSL 内の 127.0.0.1 の PostgreSQL に限る。`node tools/erasure.cjs check-restore` の出力と終了コードは [復旧手順](ERASURE.md) に従う。

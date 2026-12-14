@@ -4,6 +4,43 @@ const CVAccount = (() => {
   const mainKey='sb-cupvision-main-auth';
   const pending='cv_google_attempt', receipt='cv_google_receipt';
   const read=(storage,key)=>{try{return JSON.parse(storage.getItem(key));}catch{return null;}};
+  // Keep the guest storage contract. On MFA elevation, remove the old
+  // persisted session and hold the elevated session and all refreshes in RAM.
+  // Decoding here selects storage only. Access checks use the signed JWT in SQL.
+  let protectSession=()=>{};
+  function authStorage(base,key){
+    let memory=null;
+    if(key===mainKey)protectSession=owner=>{
+      if(memory)return;
+      const value=base.getItem(key);
+      if(!value)return;
+      const signedIn=JSON.parse(value).user;
+      if(signedIn?.id!==owner||signedIn?.is_anonymous!==false)throw Error('session_changed');
+      base.removeItem(key);memory=value;
+    };
+    function elevated(value){
+      try{
+        const part=JSON.parse(value).access_token.split('.')[1];
+        const payload=JSON.parse(atob(part.replaceAll('-','+').replaceAll('_','/')));
+        return payload.aal==='aal2';
+      }catch{return true;}
+    }
+    return {
+      getItem(k){
+        if(k!==key)return base.getItem(k);
+        const value=memory??base.getItem(k);
+        if(value&&!memory&&elevated(value)){base.removeItem(k);memory=value;}
+        return value;
+      },
+      setItem(k,value){
+        if(k===key&&(memory||elevated(value))){
+          base.removeItem(k);memory=value;return;
+        }
+        base.setItem(k,value);
+      },
+      removeItem(k){if(k===key)memory=null;base.removeItem(k);}
+    };
+  }
   function takeCallback(){
     const query=new URLSearchParams(location.search), hash=new URLSearchParams(location.hash.slice(1));
     const keys=['code','error','error_code','error_description','access_token','refresh_token','provider_token','provider_refresh_token','id_token'];
@@ -370,5 +407,5 @@ const CVAccount = (() => {
     }
     return {authenticate,synced};
   }
-  return {mainKey,deviceKey,create,initialId:original};
+  return {mainKey,deviceKey,create,authStorage,protectSession:owner=>protectSession(owner),initialId:original};
 })();

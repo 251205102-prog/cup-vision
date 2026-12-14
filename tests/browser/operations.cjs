@@ -8,7 +8,7 @@ const root=path.resolve('dist'),origin='http://localhost:3437';
 const captures=process.env.CV_SCREENSHOTS;
 async function run(db,browser){
   await install(db);
-  const {migrate,enable,executor}=require('../erasure-fixture.js');
+  const {migrate,enable,executor,elevated}=require('../erasure-fixture.js');
   await migrate(db);
   await enable(db);
   await db.exec(`insert into cv_ops.settings(started) values(now()-interval '30 days');
@@ -43,9 +43,13 @@ async function run(db,browser){
       if(d.message().startsWith('このアカウントの消去')||d.message().startsWith('対象者の意思'))return d.accept();
       errors.push(d.message());d.dismiss();
     });
+    const factor=(await db.query('select factor_id from auth.sessions where user_id=$1',[uid])).rows[0].factor_id;
+    await p.exposeFunction('verifyTestFactor',async()=>{
+      await db.query("update auth.mfa_amr_claims set updated_at=clock_timestamp() where session_id=md5($1)::uuid",[uid]);
+    });
     await p.exposeFunction('rpc',(name,args={})=>db.transaction(async tx=>{
       assert.match(name,/^cv_[a-z0-9_]+$/);calls.push(name);
-      await tx.exec("set local test.uid='"+uid+"';"+claims(uid)+"set local role authenticated;select cv_data_guard()");
+      await tx.exec("set local test.uid='"+uid+"';"+elevated(uid)+"set local role authenticated;select cv_data_guard()");
       const params=Object.keys(args).map((k,n)=>{assert.match(k,/^[a-z0-9_]+$/);return k+'=> $'+(n+1);});
       const values=Object.values(args).map(x=>x && typeof x==='object'?JSON.stringify(x):x);
       const {rows}=await tx.query('select * from '+name+'('+params+')',values);
@@ -54,9 +58,12 @@ async function run(db,browser){
       if(e.message!=='ops_forbidden') errors.push(name+' '+e.message);
       return {error:{code:e.code,message:e.message}};
     }));
-    await p.addInitScript(uid=>{window.supabase={createClient:()=>({
-      auth:{getSession:async()=>({data:{session:{user:{id:uid,is_anonymous:true}}}})},rpc:window.rpc
-    })};},uid);
+    await p.addInitScript(({uid,factor})=>{window.supabase={createClient:()=>({
+      auth:{mfa:{
+        listFactors:async()=>({data:{all:[{id:factor,factor_type:'totp',status:'verified',friendly_name:'管理端末'}]}}),
+        challengeAndVerify:async({factorId})=>{if(factorId!==factor)throw Error('factor');await window.verifyTestFactor();return {data:{}};}
+      },getSession:async()=>({data:{session:{user:{id:uid,is_anonymous:true}}}})},rpc:window.rpc
+    })};},{uid,factor});
     await p.goto(origin);
     await p.click('#agreeTerms');
     return p;
@@ -87,6 +94,13 @@ async function run(db,browser){
     await p.click('#opsOpen');
     await p.waitForSelector('.op-tile');
     await snap('overview');
+    await nav('security');
+    await p.getByText('AAL2 確認済み').waitFor();
+    await snap('security-desktop');
+    await p.setViewportSize({width:390,height:844});
+    await snap('security-phone');
+    await p.setViewportSize({width:820,height:1180});
+    await snap('security-tablet');
     await p.setViewportSize({width:820,height:1180});
     await nav('analytics');await p.waitForSelector('.op-graph');
     await snap('analytics-tablet');
@@ -144,9 +158,14 @@ async function run(db,browser){
     await applicant.locator('#deletionStatus').filter({hasText:'受付済み'}).waitFor();
     await applicant.click('#deletionClose');
     await nav('deletions');
+    const verify=async page=>{
+      await page.getByLabel('6桁の認証コード').fill(String(Math.floor(100000+Math.random()*900000)));
+      await page.getByText('コードを確認',{exact:true}).click();
+    };
     const change=async v=>{
       await review.selectOption(v);
       await p.locator('#cvOps .op-card button').first().click();
+      if(v==='ready')await verify(p);
       await p.getByText('申請の対応状況を保存しました。').waitFor();
     };
     await change('checking');
@@ -173,6 +192,7 @@ async function run(db,browser){
     assert.ok(await submit.isDisabled());
     await input.fill(await runner.locator('#cvOps code').textContent());
     await submit.click();
+    await verify(runner);
     await runner.locator('.op-card b').filter({hasText:'消去処理中'}).waitFor();
     await db.exec("update cv_ops.erasure_jobs set frozen_at=now()-interval '2 hours'");
     await runner.locator("#cvOps .op-heading button").tap();

@@ -4,7 +4,7 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
 const {randomUUID}=require('node:crypto');
 const {fixture,sql,admin,developer,other,id}=require('./ops-fixture.js');
 const {install,claims}=require('./deletion-fixture.js');
-const {migrate,executor,enable}=require('./erasure-fixture.js');
+const {migrate,executor,enable,trust,elevated,intent}=require('./erasure-fixture.js');
 const {ledger,processJob}=require('../tools/erasure.cjs');
 
 test('erasure approval, isolation, history and resumable worker',async t=>{
@@ -13,7 +13,13 @@ test('erasure approval, isolation, history and resumable worker',async t=>{
  const rows=async(q,args=[])=>(await db.query(q,args)).rows;
  const exec=q=>db.exec(q);
  const call=(uid,expr,args=[])=>db.transaction(async tx=>{
-   await tx.exec(`set local test.uid='${uid}';${claims(uid)}set local role authenticated;select public.cv_data_guard()`);
+   await tx.exec(`set local test.uid='${uid}';${elevated(uid)}`);
+   const a=expr.startsWith('cv_ops_recover')?args[2]:expr.startsWith('cv_ops_erase')&&args.length>=3?'erase':
+     expr.startsWith('cv_ops_deletion_review')&&args[2]==='ready'?'ready':null;
+   if(a && (await tx.query('select 1 from cv_ops.admins where player=$1',[uid])).rows.length){
+     await intent(tx,uid,a,args[0],a==='erase'?3:args[1]);
+   }
+   await tx.exec(`${elevated(uid)}set local role authenticated;select public.cv_data_guard()`);
    return (await tx.query('select '+expr+' as result',args)).rows[0]?.result;
  });
  const denied=p=>assert.rejects(p,{code:'42501'});
@@ -74,9 +80,9 @@ test('erasure approval, isolation, history and resumable worker',async t=>{
  assert.equal((await review(ref,1,'ready')).result,'conflict');
  await consent(other,ref);
  assert.equal((await review(ref,2,'ready')).result,'ok');
- await exec("update auth.sessions set created_at=now()-interval '1 hour' where user_id='"+executor+"'");
+ await exec("update auth.sessions set aal='aal1' where user_id='"+executor+"'");
  await denied(preview(ref));
- await exec("update auth.sessions set created_at=now() where user_id='"+executor+"'");
+ await exec("update auth.sessions set aal='aal2' where user_id='"+executor+"'");
  const {nonce}=await preview(ref);
  await assert.rejects(call(executor,"cv_ops_erase($1,3,$2,'wrong',true,true)",[ref,nonce]),/confirmation_required/);
  await assert.rejects(queue(ref,nonce,false),/confirmation_required/);
@@ -101,6 +107,7 @@ test('erasure approval, isolation, history and resumable worker',async t=>{
  await exec(`delete from cv_ops.admins where player='${executor}'`);
  await denied(queue(ref2,p.nonce));
  await exec(`insert into cv_ops.admins(player) values('${executor}');insert into cv_ops.executors values('${executor}')`);
+ await trust(db);
  const fresh=await preview(ref2);
  await assert.rejects(queue(ref2,p.nonce),/confirmation_required/);
  assert.equal((await queue(ref2,fresh.nonce)).result,'queued');
@@ -128,6 +135,7 @@ test('erasure approval, isolation, history and resumable worker',async t=>{
  await exec(`insert into cv_ops.admins(player) values('${alternate}');
    insert into cv_ops.executors(player) values('${alternate}');
    update auth.users set is_anonymous=false where id='${alternate}';`);
+ await trust(db);
  await assert.rejects(recovery(executor,ref2,await revision(ref2),'withdraw'),/unsafe_recovery/);
  await exec("delete from cv_ops.admins where player='"+admin+"'");
  await assert.rejects(step(ref2,'claim',randomUUID()),/not_authorized/);
@@ -136,6 +144,7 @@ test('erasure approval, isolation, history and resumable worker',async t=>{
  await assert.rejects(recovery(alternate,ref2,await revision(ref2),'reassign'),/second_approval_required/);
  assert.equal((await recovery(executor,ref2,await revision(ref2),'reassign')).result,'reapproved');
  await exec("insert into cv_ops.admins(player) values('"+admin+"')");
+ await trust(db);
  await assert.rejects(processJob(ref2,step,log,async()=>{}),/not_erased/);
  await assert.rejects(processJob(ref2,step,log,async u=>{await auth(u);throw Error('lost reply')}),/lost reply/);
  await processJob(ref2,step,log,assert.fail);
@@ -157,6 +166,8 @@ test('erasure approval, isolation, history and resumable worker',async t=>{
    assert.equal((await rows('select * from '+tab)).length,0);
  assert.equal((await rows('select * from cv_friend_finishes where player=$1 and opponent<>$2',[developer,other])).length,1);
  assert.equal(await friendCount(),1);
+ // Separate test batches simulate distinct minutes, keeping live write limits unchanged.
+ await exec("update cv_guard.budgets set minute=minute-1 where bucket='ops_write'");
  const g=await ready(google);
  await assert.rejects(queue(g,fresh.nonce),/confirmation_required/);
  const proof=await preview(g);

@@ -3608,7 +3608,7 @@
                 persistSession: true,
                 autoRefreshToken: true,
                 detectSessionInUrl: false,
-                storage: authStorage,
+                storage: CVAccount.authStorage(authStorage,IS_AUTOSEARCH_TAB?'sb-cupvision-tab2-auth':CVAccount.mainKey),
                 flowType:'pkce',
                 storageKey: IS_AUTOSEARCH_TAB ? 'sb-cupvision-tab2-auth' : CVAccount.mainKey
               }

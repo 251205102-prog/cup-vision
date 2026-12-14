@@ -38,6 +38,7 @@ async function scan(db,log){
      await db.query('close cv_scan');
    }
    const phase6=['cv_ops.erasure_gate','cv_ops.erasure_jobs','cv_ops.preservation','cv_ops.executors'];
+   if(seen.has('cv_ops.mfa_policy')!==seen.has('cv_ops.mfa_intents'))throw Error('incomplete MFA restore');
    if(required.some(k=>!seen.has(k))||(phase6.some(k=>seen.has(k))&&phase6.some(k=>!seen.has(k))))
      throw Error('incomplete restore');
    return {hits,seen};

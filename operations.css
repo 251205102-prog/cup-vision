@@ -110,3 +110,8 @@
 #cvOps .op-check { display:flex; align-items:center; gap:10px; min-height:44px; cursor:pointer }
 #cvOps .op-check input { width:20px; height:20px; flex:none; accent-color:var(--accent) }
 #cvOps .op-card code { color:var(--accent); overflow-wrap:anywhere; user-select:text }
+#cvOps .op-value { font-size:clamp(18px,2vw,24px); font-weight:800 }
+#cvOps .op-badge { font-size:12px; background:var(--op-wash); color:var(--accent); border-radius:16px; padding:5px 11px }
+#cvOps .op-challenge { border-color:var(--accent) }
+#cvOps .op-qr { display:block; margin:auto; background:white; padding:12px; width:min(100%,244px); height:auto; border-radius:10px }
+#cvOps .op-otp { width:160px; font-size:16px; letter-spacing:.12em }

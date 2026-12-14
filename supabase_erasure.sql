@@ -35,6 +35,10 @@ create table if not exists cv_ops.erasure_jobs(
 );
 -- Pre-upgrade frozen jobs lack an approval snapshot. Require a new review.
 alter table cv_ops.erasure_jobs
+ add column if not exists proposal_session uuid,
+ add column if not exists proposal_proof timestamptz,
+ add column if not exists approval_session uuid,
+ add column if not exists proof_at timestamptz,
  add column if not exists frozen_at timestamptz not null default clock_timestamp(),
  add column if not exists approved_at timestamptz,
  add column if not exists consent_until timestamptz,
@@ -133,7 +137,8 @@ $function$
 
 create or replace function cv_ops.erasure_enabled() returns boolean language sql stable
  set search_path=pg_catalog,pg_temp as $$
- select exists(select from cv_ops.erasure_gate where project_ref ~ '^[a-z]{20}$'
+ select to_regprocedure('cv_ops.step_up(text,uuid,integer)') is not null
+ and exists(select from cv_ops.erasure_gate where project_ref ~ '^[a-z]{20}$'
    and project_ref<>'rpcktfgokbtqfgwiavlt' and google_verified and realtime_verified and guard_verified
    and recovery_verified and enabled_until>now())
  and exists(select from pg_db_role_setting where setrole='authenticator'::regrole and setdatabase=0
@@ -258,13 +263,12 @@ begin
 end;
 $$;
 
-create or replace function cv_ops.can_execute(u uuid) returns boolean language sql stable
+create or replace function cv_ops.can_execute(u uuid) returns boolean language plpgsql stable
  set search_path=pg_catalog,pg_temp as $$
- select exists(select from cv_ops.executors e join auth.users a on a.id=e.player
- join auth.sessions s on s.user_id=a.id and s.id=(current_setting('request.jwt.claims')::jsonb->>'session_id')::uuid
- where e.player=u and (current_setting('request.jwt.claims')::jsonb->>'aal'='aal2'
- or (a.is_anonymous is false and s.created_at>now()-interval '15 minutes')))
-$$;
+begin
+ if not cv_ops.erasure_enabled() then return false; end if;
+ return exists(select from cv_ops.executors where player=u) and cv_ops.proof(u) is not null;
+end $$;
 
 create or replace function public.cv_ops_deletions(p_page integer,p_filter text)
 returns jsonb language plpgsql security definer set search_path=pg_catalog,pg_temp as $$
@@ -276,6 +280,8 @@ begin
  then raise exception 'invalid_options'; end if;
  select coalesce(jsonb_agg(x order by x.requested_at desc,x.id),'[]') into payload from (
   select q.*,p.display_name nickname,j.stage,j.frozen_at,j.consent_until,j.proposal,
+    (enabled and j.executor=u and j.proposal is null and coalesce(j.lease_until,'-infinity')<=now()
+      and cv_ops.can_execute(u)) renewable,
     (j.player is not null and (j.state='failed' or j.frozen_at<now()-interval '1 hour'
        or j.consent_until<=now() or j.approved_at is null)) needs_attention,
     (enabled and j.player is not null and j.player<>u and coalesce(j.lease_until,'-infinity')<=now()
@@ -283,7 +289,7 @@ begin
     (j.proposed_by<>u and j.proposed_at>now()-interval '10 minutes') second_review from (
    select d.id,d.player,d.state,d.requested_at,d.changed_at,d.revision,
     enabled and d.state='checking' and d.consent_at>=now()-interval '24 hours' and d.player<>u as verified,
-    enabled and d.state='ready' and d.reviewer<>u and cv_ops.can_execute(u) as executable,null::text as result
+    enabled and d.state='ready' and (d.reviewer<>u or cv_ops.solo_ok(u)) and cv_ops.can_execute(u) as executable,null::text as result
    from cv_ops.deletion_requests d where not exists(select from cv_ops.erasure_jobs where id=d.id)
    union all select j.id,j.player,j.state,j.requested_at,j.changed_at,j.revision,false,false,j.result from cv_ops.erasure_jobs j
   ) q left join cv_ops.erasure_jobs j on j.id=q.id left join public.cup_vision_profiles p on p.user_id=q.player
@@ -305,6 +311,7 @@ begin
     and r.state<>p_state and r.player<>u and not exists(select from cv_ops.erasure_jobs where id=r.id)
     and (p_state<>'ready' or (r.state='checking' and r.consent_at>=now()-interval '24 hours'
       and cv_ops.erasure_enabled() and cv_ops.stop_reason(r.player) is null)) then
+   if p_state='ready' then perform cv_ops.step_up('ready',p_request,p_revision); end if;
    update cv_ops.deletion_requests set state=p_state,changed_at=now(),revision=revision+1,preview=null,
     reviewer=case when p_state='ready' then u end, consent_at=case when p_state='ready' then consent_at end
    where id=r.id;
@@ -328,8 +335,9 @@ begin
  then raise exception 'execution_disabled' using errcode='42501'; end if;
  select * into r from cv_ops.deletion_requests where id=p_request for update;
  if not found or r.revision is distinct from p_revision or r.state<>'ready' or r.consent_at is null
-    or r.consent_at<=clock_timestamp()-interval '24 hours' or r.player=u or r.reviewer=u
-    or not exists(select from cv_ops.admins where player=r.reviewer for share)
+    or r.consent_at<=clock_timestamp()-interval '24 hours' or r.player=u or (r.reviewer=u and not cv_ops.solo_ok(u))
+    or not exists(select from cv_ops.admins a join cv_ops.mfa_policy p using(player)
+      where player=r.reviewer and a.added<=r.changed_at and p.changed<=r.changed_at and not p.suspended for share)
     or not exists(select from auth.users where id=r.player and deleted_at is null)
     or exists(select from cv_ops.erasure_jobs where id=r.id)
  then raise exception 'stale_request'; end if;
@@ -360,8 +368,9 @@ begin
     or r.preview->>'nonce' is distinct from p_nonce::text or r.preview->>'actor' is distinct from u::text
     or r.preview->>'hash' is distinct from fingerprint or (r.preview->>'expires')::timestamptz<=clock_timestamp()
  then raise exception 'confirmation_required'; end if;
- insert into cv_ops.erasure_jobs(id,player,executor,reviewer,requested_at,state,stage,approved_at,consent_until)
-   values(r.id,r.player,u,r.reviewer,r.requested_at,'processing','frozen',clock_timestamp(),r.consent_at+interval '24 hours');
+ insert into cv_ops.erasure_jobs(id,player,executor,reviewer,requested_at,state,stage,approved_at,consent_until,approval_session,proof_at)
+   values(r.id,r.player,u,r.reviewer,r.requested_at,'processing','frozen',clock_timestamp(),r.consent_at+interval '24 hours',
+     cv_ops.sid(),cv_ops.step_up('erase',p_request,p_revision));
  update cv_ops.deletion_requests set revision=revision+1,preview=null where id=r.id;
  insert into cv_ops.audit(actor,action,target,result,old_state,new_state)
    values(u,'erase_queue',r.id::text,'queued','ready','processing');
@@ -410,14 +419,18 @@ begin
  if p_action='reassign' and (cv_ops.stop_reason(j.player) is not null or
     (exists(select from auth.users where id=j.player) and coalesce(j.consent_until,'-infinity')<=clock_timestamp()))
  then raise exception 'unsafe_recovery'; end if;
+ perform cv_ops.step_up(p_action,p_request,p_revision);
  if j.proposed_at is null or j.proposed_at<=clock_timestamp()-interval '10 minutes' then
    update cv_ops.erasure_jobs set proposal=p_action,proposed_by=u,proposed_at=clock_timestamp(),
+    proposal_session=cv_ops.sid(),proposal_proof=cv_ops.proof(u),
     revision=revision+1,changed_at=clock_timestamp(),lease=null,lease_until=null where id=j.id;
    result_code:='proposed';
  else
    if j.proposal is distinct from p_action or j.proposed_by=u or not exists(
      select from cv_ops.executors e join cv_ops.admins a on a.player=e.player
-     where e.player=j.proposed_by and e.enrolled_at<=j.proposed_at and a.added<=j.proposed_at for share)
+     join cv_ops.mfa_policy pol on pol.player=e.player and not pol.suspended and pol.changed<=j.proposed_at
+     where e.player=j.proposed_by and j.proposal_proof is not null and cv_ops.totp_at(e.player,j.proposal_session)=j.proposal_proof
+       and e.enrolled_at<=j.proposed_at and a.added<=j.proposed_at for share)
    then raise exception 'second_approval_required'; end if;
    if p_action='withdraw' then
      if not exists(select from auth.users where id=j.player and deleted_at is null)
@@ -428,7 +441,9 @@ begin
      result_code:='withdrawn';
    else
      update cv_ops.erasure_jobs set reviewer=j.proposed_by,executor=u,approved_at=clock_timestamp(),
+       proof_at=cv_ops.proof(u),approval_session=cv_ops.sid(),
        revision=revision+1,changed_at=clock_timestamp(),proposal=null,proposed_at=null,proposed_by=null,
+       proposal_session=null,proposal_proof=null,
        result='reapproved' where id=j.id;
      update cv_ops.deletion_requests set reviewer=j.proposed_by,revision=revision+1 where id=j.id;
      result_code:='reapproved';
@@ -458,11 +473,14 @@ begin
    j.state:='failed'; j.result:='interrupted';
  else
    perform 1 from cv_ops.executors where player=j.executor and enrolled_at<=j.approved_at for share;
-   if not found or j.reviewer=j.executor or u in(j.executor,j.reviewer)
+   if not found or (j.reviewer=j.executor and not cv_ops.solo_ok(j.executor)) or u in(j.executor,j.reviewer)
      or not exists(select from cv_ops.admins where player=j.reviewer and added<=j.approved_at for share)
      or not exists(select from cv_ops.admins where player=j.executor and added<=j.approved_at for share)
      or not exists(select from cv_ops.erasure_gate where enabled_until>clock_timestamp() for share)
      or not cv_ops.erasure_enabled() then raise exception 'not_authorized'; end if;
+   -- Workstation must be independent of browser RPCs. Never use a new
+   -- session, factor or policy to silently continue an older approval.
+   perform cv_ops.worker_proof(j.executor,j.reviewer,j.approval_session,j.proof_at,j.approved_at);
    -- After Auth succeeds, verifying absence is safe even if consent has expired.
    if j.stage='frozen' or cmd='dispatch' or exists(select from auth.users where id=u) then
      if coalesce(j.consent_until,'-infinity')<=clock_timestamp() or not exists(
@@ -499,6 +517,7 @@ begin
        or not exists(select from cv_ops.erasure_gate where enabled_until>clock_timestamp()+interval '30 seconds')
        or not cv_ops.erasure_enabled() or cv_ops.stop_reason(u) is not null
      then raise exception 'renew_required'; end if;
+     delete from cv_ops.mfa_intents i where i.ref=j.id;
      delete from cv_ops.reviews v where by_admin=u or split_part(v.ref,'/',1)=u::text or v.ref in
        (select ev.ref from cv_ops.reports ev where u in(actor,reporter)
         union all select ev.ref from cv_ops.signals ev where actor=u);
@@ -577,6 +596,8 @@ begin
  update cv_ops.erasure_jobs set state=j.state,stage=j.stage,result=j.result,changed_at=clock_timestamp(),revision=revision+1,
    lease=case when j.state='processing' then j.lease end,
    lease_until=case when j.state='processing' then j.lease_until end,player=j.player,
+   approval_session=case when j.player is not null then j.approval_session end,
+   proof_at=case when j.player is not null then j.proof_at end,
    executor=case when j.player is not null then j.executor end,reviewer=case when j.player is not null then j.reviewer end
  where id=ref;
  insert into cv_ops.audit(db_actor,action,target,result,old_state,new_state)
@@ -621,6 +642,9 @@ $$;
 create or replace function cv_ops.prune() returns void language plpgsql
 security invoker set search_path=pg_catalog,pg_temp as $$
 begin
+  if to_regclass('cv_ops.mfa_intents') is not null then
+    delete from cv_ops.mfa_intents where started<now()-interval '2 minutes';
+  end if;
   delete from cv_ops.erasure_jobs where state='complete' and changed_at<now()-interval '180 days';
   delete from cv_ops.preservation where expires<=now();
   delete from cv_guard.budgets where bucket in ('activity','ops_read','ops_write')

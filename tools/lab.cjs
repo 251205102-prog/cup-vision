@@ -31,19 +31,45 @@ async function run({db,connect,auth,other,rest,rt,admin,anon}){
  const request=async(url,token,body,deny=false)=>{
    const res=await fetch(url,{method:'POST',redirect:'error',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},
      body:JSON.stringify(body),signal:AbortSignal.timeout(12000)});
-   if(deny){assert.ok([400,401,403].includes(res.status));return;}
+   if(deny){assert.ok([400,401,403,422].includes(res.status));return;}
    if(!res.ok){const err=await res.json();throw Error('HTTP '+res.status+' '+new URL(url).pathname+' '+(err.code||''));}
    return res.status===204?null:res.json();
  };
  const signup=()=>request(auth+'/signup',anon,{});
  const rpc=(s,name,args={},deny=false)=>request(rest+'/rpc/'+name,s.access_token,args,deny);
- const user=await signup(),peer=await signup(),reviewer=await signup();
+ const user=await signup(),peer=await signup();
  const make=async meta=>{
    const email=randomUUID()+'@example.test',password=randomBytes(18).toString('hex');
    const created=await request(auth+'/admin/users',admin,{email,password,email_confirm:true,app_metadata:meta});
    return {id:created.id,login:()=>request(auth+'/token?grant_type=password',anon,{email,password})};
  };
- const executor=await (await make({})).login();
+ const reviewer=await (await make({})).login();
+ const operator=await make({});
+ const executor=await operator.login();
+ const {enroll,verify}=require('./lab-totp.cjs').factors(auth,request);
+ const mfa=new Map();
+ const nextCode=async(s)=>{
+   const f=mfa.get(s.user.id);
+   if(Date.now()%30000>27500)await sleep(30500-Date.now()%30000);
+   if(f.last===Math.floor(Date.now()/30000))await sleep(30500-Date.now()%30000);
+   const prior=s.access_token;
+   Object.assign(s,await verify(s,f));
+   f.last=Math.floor(Date.now()/30000);
+   return {access_token:prior};
+ };
+ async function trust(s,wrong=false){
+   const f=await enroll(s);
+   assert.ok(f.totp.qr_code);
+   mfa.set(s.user.id,f);
+   if(wrong)await verify(s,f,true);
+   await nextCode(s);
+   await q('insert into cv_ops.mfa_policy(player,trusted,enforced,recovery_checked) values ($1,array[$2::uuid],true,true)',[s.user.id,f.id]);
+ }
+ async function prove(s,p_action,p_request,p_revision){
+   await rpc(s,'cv_ops_begin_step',{p_action,p_request,p_revision});
+   await sleep(1100);
+   return nextCode(s);
+ }
  const marker=randomUUID(),probe=(await make({cv_erasure_probe:marker})).id;
  const project='z'.repeat(20),config={project,marker,probe};
  const api=adminApi(auth,admin);
@@ -52,6 +78,23 @@ async function run({db,connect,auth,other,rest,rt,admin,anon}){
  for(const s of [user,peer,reviewer,executor])await rpc(s,'cv_ensure_profile',{p_name:null});
  await q('insert into cv_ops.admins(player) values($1),($2)',[reviewer.user.id,executor.user.id]);
  await q('insert into cv_ops.executors(player) values($1)',[executor.user.id]);
+ const dash=s=>rpc(s,'cv_ops_read',{p_view:'check',p_options:{}});
+ const denied=s=>rpc(s,'cv_ops_read',{p_view:'check',p_options:{}},true);
+ await denied(peer);
+ await q('insert into cv_test.developers(player) values($1)',[peer.user.id]);
+ await denied(peer);
+ await q('delete from cv_test.developers where player=$1',[peer.user.id]);
+ assert.equal((await rpc(executor,'cv_ops_security')).registered,0);
+ await rpc(executor,'cv_ops_begin_step',{p_action:'erase',p_request:randomUUID(),p_revision:1},true);
+ const aal1={access_token:executor.access_token};
+ await Promise.all([trust(executor,true),trust(reviewer)]);
+ await denied(aal1);
+ await denied(executor);
+ console.log('PASS real TOTP enrollment, wrong code, AAL1 and untrusted session rejected');
+ await Promise.all([nextCode(executor),nextCode(reviewer)]);
+ assert.ok((await dash(executor)).authorized);
+ assert.equal((await rpc(executor,'cv_ops_security')).verified,true);
+ console.log('PASS refreshed AAL2 and enforced management RPC');
  // Synthetic flags in this disposable cluster alone. No Google traffic or project configuration.
  await q("update cv_ops.erasure_gate set project_ref=$1,google_verified=true,realtime_verified=true,guard_verified=true,recovery_verified=true,enabled_until=now()+interval '1 hour'",[project]);
  assert.equal((await q('select cv_ops.erasure_enabled() enabled'))[0].enabled,false);
@@ -98,9 +141,13 @@ async function run({db,connect,auth,other,rest,rt,admin,anon}){
  const review=(p_revision,p_state)=>rpc(reviewer,'cv_ops_deletion_review',{p_request:id,p_revision,p_state});
  await review(0,'checking');
  await rpc(user,'cv_erasure_consent',{p_request:id,p_revision:1});
+ await rpc(reviewer,'cv_ops_deletion_review',{p_request:id,p_revision:2,p_state:'ready'},true);
+ await prove(reviewer,'ready',id,2);
  assert.equal((await review(2,'ready')).result,'ok');
  const args={p_request:id,p_revision:3};
  const preview=await rpc(executor,'cv_ops_erase',args);
+ const stale=await prove(executor,'erase',id,3);
+ await denied(stale);
  console.log('PASS PostgREST request, consent and approval');
  const sub=await watch(rt,user,anon),control=await watch(rt,peer,anon,true);
  const filtered=await watch(rt,user,anon,true);
@@ -212,9 +259,63 @@ async function run({db,connect,auth,other,rest,rt,admin,anon}){
  assert.deepEqual(settled,{delta_a:16,delta_b:-48});
  console.log('PASS independent reconnect budgets and disconnect settlement');
  console.log('PASS Admin API erasure, revoked session and retained opponent history');
+ await q("update cv_ops.mfa_policy set solo=true where player=$1",[executor.user.id]);
+ await nextCode(executor);
+ assert.ok((await rpc(executor,'cv_ops_security')).solo);
+ const applicant=await signup();
+ await rpc(applicant,'cv_ensure_profile',{p_name:null});
+ const ready=async previous=>{
+   const {id:ref}=await rpc(applicant,'cv_deletion_request',{p_action:'submit',p_request:previous});
+   const change=(p_revision,p_state)=>rpc(executor,'cv_ops_deletion_review',{p_request:ref,p_revision,p_state});
+   await change(0,'checking');
+   await rpc(applicant,'cv_erasure_consent',{p_request:ref,p_revision:1});
+   await prove(executor,'ready',ref,2);
+   assert.equal((await change(2,'ready')).result,'ok');
+   const a={p_request:ref,p_revision:3};
+   const impact=await rpc(executor,'cv_ops_erase',a);
+   return {...a,p_nonce:impact.nonce,p_intent:true,p_scope:true,p_phrase:'消去 '+ref};
+ };
+ const cancelled=await ready(null);
+ await rpc(applicant,'cv_deletion_request',{p_action:'cancel',p_request:cancelled.p_request});
+ await rpc(executor,'cv_ops_erase',cancelled,true);
+ const solo=await ready(cancelled.p_request);
+ await rpc(executor,'cv_ops_erase',solo,true);
+ const refId=solo.p_request;
+ await prove(executor,'erase',refId,3);
+ await rpc(executor,'cv_ops_erase',{...solo,p_revision:4},true);
+ assert.equal((await rpc(executor,'cv_ops_erase',solo)).result,'queued');
+ await rpc(executor,'cv_ops_erase',solo,true);
+ await q("update cv_ops.erasure_jobs set proof_at=now()-interval '6 minutes' where id=$1",[refId]);
+ await assert.rejects(runBound(db,api,config,refId,{record(){assert.fail();}}),/approval_expired/);
+ await prove(executor,'renew',refId,0);
+ const renewal={p_request:refId,p_revision:0,p_phrase:'renew '+refId};
+ assert.equal(await rpc(executor,'cv_ops_renew',renewal),true);
+ await rpc(executor,'cv_ops_renew',renewal,true);
+ console.log('PASS expired worker proof stopped, bound renewal consumed once');
+ await runBound(db,api,config,refId,{record(r,u){assert.equal(u,applicant.user.id);}});
+ assert.equal((await q('select state from cv_ops.erasure_jobs where id=$1',[refId]))[0].state,'complete');
+ console.log('PASS isolated solo approval, cancellation, replay rejection and erasure');
+ await q('update cv_ops.mfa_policy set suspended=true,solo=false where player=$1',[executor.user.id]);
+ await denied(executor);
+ const missing=mfa.get(executor.user.id);
+ const remove=await fetch(auth+'/admin/users/'+executor.user.id+'/factors/'+missing.id,{method:'DELETE',headers:{Authorization:'Bearer '+admin}});
+ assert.ok(remove.ok);
+ const recovery=await operator.login();
+ await denied(recovery);
+ const replacement=await enroll(recovery);
+ mfa.set(recovery.user.id,replacement);
+ await nextCode(recovery);
+ await denied(recovery);
+ await q('update cv_ops.mfa_policy set suspended=false,trusted=array[$2::uuid] where player=$1',[operator.id,replacement.id]);
+ await nextCode(recovery);
+ assert.ok((await dash(recovery)).authorized);
+ await denied(executor);
+ await q('delete from cv_ops.admins where player=$1',[operator.id]);
+ await denied(recovery);
+ console.log('PASS owner suspension, lost factor removal, re-enrollment, recovery and revocation');
 }
 stack(run).catch(e=>{
  // No raw headers, provider bodies, stack traces or SQL parameters.
- console.error('FAIL',/^(HTTP |Realtime |service timeout)/.test(e.message)?e.message:e.code||'lab',e.stack?.match(/lab(?:-stack)?\.cjs:\d+/)?.[0]||'');
+ console.error('FAIL',/^(HTTP |Realtime |service timeout)/.test(e.message)?e.message.replace(/[0-9a-f-]{32,}/gi,'[id]'):e.code||'lab',e.stack?.match(/lab(?:-stack|-totp)?\.cjs:\d+/)?.[0]||'');
  process.exitCode=1;
 });

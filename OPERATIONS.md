@@ -1,5 +1,7 @@
 # CUP VISION 運営管理
 
+**PR #20のMFA差分を使う場合は [管理者の登録・紛失復旧・消去の追加認証](ADMIN_MFA.md) を優先する。旧版の管理SQLで制御を上書きしない。**
+
 [ホーム](https://cup-vision.unkn0wn-games.workers.dev/)の「運営管理」から開きます。管理者を登録するまで入口は表示されません。管理者は通報と検知の対応状況・メモ、[削除申請](DELETION.md)の対応状況を更新できます。ユーザー削除、戦績の編集、スキン付与、処分、全チャットの閲覧はできません。開発用リセットの権限とビルドフラグから独立しています。
 
 **画面例はすべて隔離環境の架空のデータです。** [タブレットの利用分析](docs/operations/analytics-tablet.png) ・ [スマートフォンの通報対応](docs/operations/reports-phone.png)

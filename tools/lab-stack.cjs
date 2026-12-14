@@ -106,6 +106,7 @@ async function stack(test){
      GOTRUE_SITE_URL:'http://127.0.0.1',GOTRUE_DB_DRIVER:'postgres',GOTRUE_DB_DATABASE_URL:uri('supabase_auth_admin'),
      GOTRUE_JWT_SECRET:secret,GOTRUE_JWT_AUD:'authenticated',GOTRUE_JWT_ADMIN_ROLES:'service_role',
      GOTRUE_JWT_DEFAULT_GROUP_NAME:'authenticated',GOTRUE_EXTERNAL_ANONYMOUS_USERS_ENABLED:'true',
+     GOTRUE_MFA_TOTP_ENROLL_ENABLED:'true',GOTRUE_MFA_TOTP_VERIFY_ENABLED:'true',GOTRUE_MFA_MAX_ENROLLED_FACTORS:'5',
      GOTRUE_EXTERNAL_EMAIL_ENABLED:'true',GOTRUE_MAILER_AUTOCONFIRM:'true'
    };
    const auth='http://'+local+':'+start('auth',9999,authOptions);
@@ -118,7 +119,7 @@ async function stack(test){
    await waitFor(()=>ok(auth+'/health'));
    await waitFor(()=>ok(other+'/health'));
    for(const f of ['setup','test_tools','security','cron_retention','integrity','integrity_enforce','integrity_maintenance',
-     'operations','operations_maintenance','deletion_requests','deletion_guard','erasure']){
+     'operations','operations_maintenance','deletion_requests','deletion_guard','erasure','admin_mfa','admin_mfa']){
      await db.query(sql(f).replace('create extension if not exists pg_cron;',''));
    }
    const rest='http://'+local+':'+start('rest',3000,{
