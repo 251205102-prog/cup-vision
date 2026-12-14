@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { chromium } = require('playwright');
+const {install,claims}=require('../deletion-fixture.js');
 const { PGlite } = require('@electric-sql/pglite');
 const root = path.resolve(process.env.CV_DIST || 'dist');
 const width = Number(process.argv[2] || 820);
@@ -26,6 +27,7 @@ async function run(db,browser) {
   const ids=(await db.query('insert into auth.users select gen_random_uuid() from generate_series(1,2) returning id')).rows;
   await db.exec('insert into cup_vision_profiles (user_id) select id from auth.users');
   if(tools) await db.query('insert into cv_test.developers(player) values ($1)',[ids[0].id]);
+  await install(db);
   const ctx=await browser.newContext({serviceWorkers:'block',hasTouch:true});
   await ctx.route('**/*',r=>{
     const url=new URL(r.request().url());
@@ -47,7 +49,7 @@ async function run(db,browser) {
     page.on('dialog',d=>d.dismiss());
     await page.exposeFunction('rpc',(name,args={})=>db.transaction(async tx=>{
       assert.match(name,/^cv_[a-z_0-9]+$/);
-      await tx.exec("set local test.uid='"+ids[i].id+"';set local role authenticated");
+      await tx.exec("set local test.uid='"+ids[i].id+"';"+claims(ids[i].id)+"set local role authenticated;select cv_data_guard()");
       // Exercise PC as first mixer at tablet width, touch first at phone width.
       if(name==='cv_rank_open'){
         for(let k=0;k<20;k++){

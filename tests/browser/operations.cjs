@@ -1,11 +1,13 @@
 // Serve only dist via interception. All RPCs use synthetic, local records.
 const {chromium}=require('playwright');
 const {fixture,admin,developer,id}=require('../ops-fixture.js');
+const {install,claims}=require('../deletion-fixture.js');
 const assert=require('node:assert/strict');
 const path=require('node:path'),fs=require('node:fs');
 const root=path.resolve('dist'),origin='http://localhost:3437';
 const captures=process.env.CV_SCREENSHOTS;
 async function run(db,browser){
+  await install(db);
   await db.exec(`insert into cv_ops.settings(started) values(now()-interval '30 days');
     insert into cv_ops.activity
     select (now() at time zone 'Asia/Tokyo')::date-d,id,
@@ -37,7 +39,7 @@ async function run(db,browser){
     p.on('dialog',d=>{errors.push(d.message());d.dismiss();});
     await p.exposeFunction('rpc',(name,args={})=>db.transaction(async tx=>{
       assert.match(name,/^cv_[a-z0-9_]+$/);calls.push(name);
-      await tx.exec("set local test.uid='"+uid+"';set local role authenticated");
+      await tx.exec("set local test.uid='"+uid+"';"+claims(uid)+"set local role authenticated;select cv_data_guard()");
       const params=Object.keys(args).map((k,n)=>{assert.match(k,/^[a-z0-9_]+$/);return k+'=> $'+(n+1);});
       const values=Object.values(args).map(x=>x && typeof x==='object'?JSON.stringify(x):x);
       const {rows}=await tx.query('select * from '+name+'('+params+')',values);
@@ -58,7 +60,13 @@ async function run(db,browser){
   await guest.waitForTimeout(300);
   assert.equal(await guest.locator('#opsOpen').isVisible(),false);
   assert.equal(calls.includes('cv_ops_read'),false);
-  await guest.context().close();
+  await guest.setViewportSize({width:390,height:844});
+  await guest.tap('#accountOpen');await guest.tap('#deletionOpen');
+  await guest.tap('#deletionAction');await guest.tap('#deletionBack');
+  assert.equal((await db.query('select * from cv_ops.deletion_requests')).rows.length,0);
+  await guest.tap('#deletionAction');await guest.tap('#deletionSend');
+  await guest.locator('#deletionStatus').filter({hasText:'受付済み'}).waitFor();
+  await guest.tap('#deletionClose');
   const p=await setup(admin);
   const nav=v=>p.locator('#cvOps [data-view="'+v+'"]').click();
   const snap=async name=>{
@@ -84,6 +92,22 @@ async function run(db,browser){
     await p.getByText('520 対 300',{exact:true}).first().waitFor();
     await p.setViewportSize({width:390,height:844});
     await p.evaluate(()=>document.documentElement.dataset.theme='light');
+    await nav('deletions');
+    const review=p.locator('#cvOps .op-card select').first();
+    await review.selectOption('checking');
+    await p.locator('#cvOps .op-card button').first().tap();
+    await p.getByText('申請の対応状況を保存しました。').waitFor();
+    await snap('requests-phone');
+    await guest.tap('#deletionOpen');
+    await guest.locator('#deletionStatus').filter({hasText:'確認中'}).waitFor();
+    await guest.tap('#deletionAction');await guest.tap('#deletionSend');
+    await guest.locator('#deletionStatus').filter({hasText:'取消済み'}).waitFor();
+    await guest.context().close();
+    await review.selectOption('held');
+    await p.locator('#cvOps .op-card button').first().tap();
+    await p.getByText(/申請が既に更新/).waitFor();
+    await p.locator('[aria-label="削除申請の絞り込み"]').selectOption('cancelled');
+    await p.getByText('本人取消',{exact:true}).last().waitFor();
     await nav('reports');await p.waitForSelector('.op-message');
     assert.match(await p.locator('.op-body').innerText(),/<img src=x/);
     assert.doesNotMatch(await p.locator('.op-body').innerText(),/private-unreported/);

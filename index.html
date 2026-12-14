@@ -1192,7 +1192,26 @@
     </div>
     <button id="accountLogin" class="btn-ghost">Googleでログイン</button>
     <button id="accountLogout" class="btn-ghost">この端末からログアウト</button>
+    <button id="deletionOpen" class="btn-ghost" type="button" hidden>アカウント削除の申請・取消</button>
     <nav class="info-links" aria-label="アカウントと公開情報"><a href="/terms.html" target="_blank" rel="noopener noreferrer">利用規約</a>　<a href="/privacy.html" target="_blank" rel="noopener noreferrer">プライバシーポリシー</a></nav>
+  </dialog>
+  <dialog id="deletionDialog" aria-labelledby="deletionTitle">
+    <div class="account-head"><h2 id="deletionTitle">アカウント削除の申請</h2>
+      <button id="deletionClose" class="btn-ghost" type="button">戻る</button>
+    </div>
+    <small>対象アカウント</small><strong id="deletionOwner"></strong>
+    <div id="deletionStatus" role="status"></div>
+    <p><strong>申請してもデータは消えません。</strong> 運営者が内容を確認します。削除の時期や実施は確約できません。</p>
+    <p>削除が実施されると、今のアカウントでログインできなくなり、ニックネーム、レート、戦績、対戦履歴、タワー・デイリーの記録、スキン、チャットなどを利用できなくなります。元に戻せません。</p>
+    <p>Googleアカウント自体は残ります。対戦相手の履歴、通報・監査に必要な情報、共有済みの内容や端末上の記録が残る場合があります。</p>
+    <p>受付中はここから取り消せます。ゲストの方はブラウザのデータを消さないでください。</p>
+    <a class="play-health" href="/privacy.html#deletion" target="_blank" rel="noopener noreferrer">申請情報の取り扱いを確認する ↗</a>
+    <button type="button" class="btn-ghost" id="deletionAction" hidden></button>
+    <div id="deletionConfirm" hidden>
+      <p id="deletionPrompt"></p>
+      <button type="button" class="btn-primary" id="deletionSend"></button>
+      <button type="button" class="btn-ghost" id="deletionBack">やめる</button>
+    </div>
   </dialog>
   <dialog id="settings" aria-labelledby="settingsTitle">
     <form method="dialog"><button class="btn-ghost">閉じる</button></form>
