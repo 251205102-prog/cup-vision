@@ -19,7 +19,10 @@ async function run(db,browser) {
   const tools=fs.existsSync(path.join(root,'test-tools.js'));
   if(tools) await db.exec(sql('test_tools'));
   await db.exec(sql('security'));
-  await db.exec(sql('integrity')); // Production rollout: not yet enforcing v2.
+  await db.exec(sql('integrity'));
+  await db.exec('alter table auth.users add column created_at timestamptz default now()');
+  await db.exec(sql('integrity_enforce'));
+  await db.exec(sql('operations'));
   const ids=(await db.query('insert into auth.users select gen_random_uuid() from generate_series(1,2) returning id')).rows;
   await db.exec('insert into cup_vision_profiles (user_id) select id from auth.users');
   if(tools) await db.query('insert into cv_test.developers(player) values ($1)',[ids[0].id]);
