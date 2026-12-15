@@ -2,7 +2,7 @@
 
 対象は東京の新規 Free プロジェクト **CUP-VISION-Staging**（`ogoisztrzwhmkqdzoczg`）だけです。[ステージングのダッシュボード](https://supabase.com/dashboard/project/ogoisztrzwhmkqdzoczg) を別のブラウザプロファイルで開き、毎回アドレスバーの Ref を照合してください。Data API はオン、自動 API アクセス付与と自動 RLS は両方オフのままで構いません。GitHub 連携、Cloudflare 配信、本番用設定の変更は不要です。
 
-> 新規 DB 専用です。PR #19 のローカル環境、本番のバックアップ、実際のプレイヤー情報は使いません。架空のプレイヤーとテスト専用 Google アカウントだけを使ってください。初期設定では実消去、一人運営、MFA 強制、開発者リセットを使用できません。
+> DB構築操作は空の新規 DB 専用です。適用済みの方は下記の第8弾から開始します。PR #19 のローカル環境、本番のバックアップ、実際のプレイヤー情報は使いません。架空のプレイヤーとテスト専用 Google アカウントだけを使ってください。初期設定では実消去、一人運営、MFA 強制、開発者リセットを使用できません。
 
 ## 第8弾　初回適用済みの Windows PC では check だけを実行
 
@@ -110,7 +110,7 @@ node .\tools\staging-db.cjs check
 
 ## 3　ステージングの Auth を手動設定
 
-[ステージング](https://supabase.com/dashboard/project/ogoisztrzwhmkqdzoczg) のみで行います。ダッシュボードのバージョンにより項目名が多少異なります。
+[ステージング](https://supabase.com/dashboard/project/ogoisztrzwhmkqdzoczg) のみで行います。以下は localhost 初回用です。設定済みの項目は維持し、HTTPS の追加は [第8弾の設定手順](STAGING_FINAL.md) を参照します。ダッシュボードのバージョンにより項目名が多少異なります。
 
 1. Authentication → URL Configuration で Site URL と Redirect URLs にそれぞれ `http://localhost:43120/` を設定します。ワイルドカード、本番 URL、127.0.0.1 の別名は追加しません。
 2. Authentication → Sign In / Providers で Allow new users to sign up、Allow anonymous sign-ins をオンにし保存します。匿名登録は外部からも呼べるので、利用制限を確認し、公開キーを使う前に次の CAPTCHA を設定することを推奨します。
@@ -145,7 +145,7 @@ node .\tools\staging-site.cjs
 
 ## 5　動作確認
 
-1. ゲストを選ぶ前に Authentication → Users が空のままか確認します。ゲストを選択し、ホームに「Supabaseランク同期済」が表示されること、ステージングにだけユーザーが作成されることを確認します。オフライン表示では合格にしません。
+1. ゲストを選ぶ前に Authentication → Users が空のままか確認します。既に適用済みでテスターがいる場合は現在の件数を控えます。ゲストを選択し、ホームに「Supabaseランク同期済」が表示されること、ステージングにだけユーザーが作成されることを確認します。オフライン表示では合格にしません。
 2. 別のブラウザプロファイルでもテスト用アカウントを作り、ランク戦・フレンド対戦・対戦履歴・ランキング・チャット未読と既読を確認します。削除申請は申請と取消までにします。管理者以外には管理入口が出ないことを確認します。
 3. Google 連携を行う場合、連携前後の UUID、ニックネーム、戦績の一致と、別プロファイルからの再ログインを確認します。Google の認証画面から localhost に戻るまで同じウィンドウを使います。通信ログ、JWT、QR、認証コードは保存・共有しないでください。
 4. 再度 SQL Editor で [確認 SQL](supabase_staging_check.sql) を実行します。必要に応じ [既存の権限確認](supabase_security_check.sql)、[MFA 確認](supabase_admin_mfa_check.sql)、[Cron 確認](supabase_cron_check.sql) で詳細を確認します。登録済みジョブの成功は実行後に別途確認します。
