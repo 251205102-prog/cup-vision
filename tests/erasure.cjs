@@ -6,6 +6,7 @@ const {fixture,sql,admin,developer,other,id}=require('./ops-fixture.js');
 const {install,claims}=require('./deletion-fixture.js');
 const {migrate,executor,enable,trust,elevated,intent}=require('./erasure-fixture.js');
 const {ledger,processJob}=require('../tools/erasure.cjs');
+const {scan}=require('../tools/restore.cjs');
 
 test('erasure approval, isolation, history and resumable worker',async t=>{
  const db=await fixture();
@@ -14,7 +15,7 @@ test('erasure approval, isolation, history and resumable worker',async t=>{
  const exec=q=>db.exec(q);
  const call=(uid,expr,args=[])=>db.transaction(async tx=>{
    await tx.exec(`set local test.uid='${uid}';${elevated(uid)}`);
-   const a=expr.startsWith('cv_ops_recover')?args[2]:expr.startsWith('cv_ops_erase')&&args.length>=3?'erase':
+   const a=expr.startsWith('cv_ops_recover')?args[2]:expr.startsWith('cv_ops_renew')?'renew':expr.startsWith('cv_ops_erase')&&args.length>=3?'erase':
      expr.startsWith('cv_ops_deletion_review')&&args[2]==='ready'?'ready':null;
    if(a && (await tx.query('select 1 from cv_ops.admins where player=$1',[uid])).rows.length){
      await intent(tx,uid,a,args[0],a==='erase'?3:args[1]);
@@ -46,6 +47,7 @@ test('erasure approval, isolation, history and resumable worker',async t=>{
  const auth=uid=>db.query('delete from auth.users where id=$1',[uid]);
  await install(db);
  await migrate(db);
+ await exec("create table storage.buckets(id text primary key)");
  await exec(`insert into cv_friend_finishes(game,player,opponent) values
    ('${id(100)}','${developer}','${other}'),('${id(100)}','${other}','${developer}');
    insert into cv_chat_blocks values('${other}','${developer}');`);
@@ -147,6 +149,18 @@ test('erasure approval, isolation, history and resumable worker',async t=>{
  await trust(db);
  await assert.rejects(processJob(ref2,step,log,async()=>{}),/not_erased/);
  await assert.rejects(processJob(ref2,step,log,async u=>{await auth(u);throw Error('lost reply')}),/lost reply/);
+ // Only this disposable database simulates time passing and a normally
+ // authorized later window. No gate or proof check is bypassed by production code.
+ await db.query(`update cv_ops.erasure_jobs set proof_at=now()-interval '5 minutes' where id=$1`,[ref2]);
+ await assert.rejects(processJob(ref2,step,log,assert.fail),/approval_expired/);
+ await exec("update cv_ops.erasure_gate set enabled_until=now()-interval '1 second'");
+ await assert.rejects(processJob(ref2,step,log,assert.fail),/not_authorized/);
+ await exec("update cv_ops.erasure_gate set enabled_until=now()+interval '10 minutes'");
+ await exec("update cv_guard.budgets set minute=minute-1 where bucket='ops_write'");
+ const renew=(actor,v)=>call(actor,'cv_ops_renew($1,$2,$3)',[ref2,v,'renew '+ref2]);
+ await assert.rejects(renew(alternate,await revision(ref2)),/unsafe_renewal/);
+ assert.equal(await renew(executor,await revision(ref2)),true);
+ // Reconciliation on the original, authorized path needs no second Auth delete.
  await processJob(ref2,step,log,assert.fail);
  await processJob(ref2,step,log,assert.fail);
  await denied(call(other,'cv_ensure_profile(null)'));
@@ -190,10 +204,34 @@ test('erasure approval, isolation, history and resumable worker',async t=>{
  assert.equal((await rows("select count(*)::int n from cup_vision_matches"))[0].n,0);
  assert.equal(await friendCount(),0);
  const {PGlite}=require('@electric-sql/pglite');
+ // Full synthetic data-directory recovery to a separate, in-process
+ // PostgreSQL instance. The deletion ledger is outside either backup.
+ const scanLocal=(instance,checkpoint=log)=>scan({
+   query:(query,args)=>query.startsWith('set local')?instance.exec(query):instance.query(query,args)
+ },checkpoint);
  const restored=new PGlite({loadDataDir:backup});
  try{
    const users=(await restored.query('select id from auth.users')).rows;
    assert.deepEqual(log.check(users.map(r=>r.id)).sort(),[ref2,g,finalPeer].sort());
    assert.equal((await restored.query('select cv_ops.erasure_enabled() as active')).rows[0].active,false);
+   const {hits}=await scanLocal(restored);
+   assert.deepEqual([...hits.keys()].sort(),[ref2,g,finalPeer].sort());
+   for(const ref of [ref2,g,finalPeer])assert.ok(hits.get(ref).has('auth.users'));
+   // A restored copy with prior subjects is quarantined; the scanner never
+   // mutates a restored account. There is no expose/serve step in this test.
+   assert.equal((await restored.query('select count(*)::int n from auth.users')).rows[0].n,users.length);
  }finally{await restored.close();}
+ const postErase=new PGlite({loadDataDir:await db.dumpDataDir('none')});
+ try {
+   const {hits}=await scanLocal(postErase);
+   // Production scanner also flags retained request IDs for manual review.
+   // Never exempt a table or an audit entry from that policy.
+   assert.deepEqual([...hits.keys()].sort(),[ref2,g,finalPeer].sort());
+   assert.deepEqual([...new Set([...hits.values()].flatMap(tables=>[...tables]))].sort(),
+     ['cv_ops.audit','cv_ops.erasure_jobs']);
+   const fixtureIds=new Map([[other,ref2],[google,g],[developer,finalPeer]]);
+   const subjectOnly={matcher:()=>id=>fixtureIds.has(id)?[fixtureIds.get(id)]:[]};
+   assert.equal((await scanLocal(postErase,subjectOnly)).hits.size,0,
+     'fully restored post-erasure fixture must have no known subject ID');
+ } finally { await postErase.close(); }
 });
