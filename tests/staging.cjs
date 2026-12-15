@@ -73,3 +73,41 @@ test('anonymous sign-in must be explicitly available and the CLI rejects unsafe 
    assert.equal(r.stdout,'');
  }
 });
+
+test('real staging CLI accepts only the exact argument count and stops before connecting',()=>{
+ const run=(args,project=ref)=>require('node:child_process').spawnSync(process.execPath,
+  ['tools/staging-db.cjs',...args],{encoding:'utf8',timeout:6000,env:{
+    CV_STAGING_REF:project,CV_STAGING_POOLER:'aws-1-ap-northeast-1.pooler.supabase.com'}});
+ for(const args of [['plan'],['check'],['install',ref]]){
+   const r=run(args);
+   assert.equal(r.status,1);
+   assert.match(r.stderr,/Interactive terminal required/);
+   assert.ok(r.stdout.includes(ref));
+ }
+ for(const args of [[],['install'],['install',ref,'extra'],['install','wrong'],['install','rpcktfgokbtqfgwiavlt'],
+    ['check','extra'],['plan','extra'],['unknown']]){
+   const r=run(args);
+   assert.equal(r.status,1);
+   assert.match(r.stderr,/Choose plan/);
+   assert.equal(r.stdout,'');
+ }
+ for(const project of ['wrong','rpcktfgokbtqfgwiavlt','']){
+   const r=run(['install',ref],project);
+   assert.equal(r.status,1);
+   assert.match(r.stderr,/CONFIG Check staging/);
+   assert.equal(r.stdout,'');
+ }
+});
+
+test('database diagnostics classify failures and suppress arbitrary text and codes',()=>{
+ const {diagnostic}=require('../tools/staging-db.cjs');
+ for(const [code,phase,expected] of [['ENOTFOUND','connect','DNS'],['ECONNREFUSED','connect','TCP'],
+  ['SELF_SIGNED_CERT_IN_CHAIN','connect','TLS'],['ERR_TLS_CERT_ALTNAME_INVALID','connect','TLS'],
+  ['28P01','connect','AUTH'],['42501','verify','DB_PERMISSION'],['42601','security','SQL'],
+  ['marker','config','CONFIG'],['marker','verify','VERIFY']]){
+   const output=diagnostic({message:'postgres://marker@example.invalid',code},phase);
+   assert.ok(output.startsWith(expected+' '));
+   assert.doesNotMatch(output,/marker|postgres:|example.invalid/);
+ }
+ assert.match(diagnostic({message:'Staging checks failed: rls, rpc_acl, marker'},'verify'),/rls, rpc_acl$/);
+});

@@ -4,6 +4,40 @@
 
 > 新規 DB 専用です。PR #19 のローカル環境、本番のバックアップ、実際のプレイヤー情報は使いません。架空のプレイヤーとテスト専用 Google アカウントだけを使ってください。初期設定では実消去、一人運営、MFA 強制、開発者リセットを使用できません。
 
+## 第8弾　初回適用済みの Windows PC では check だけを実行
+
+**CUP-VISION-Staging は構築済みです。手順2の plan と install は飛ばしてください。** この更新で追加 SQL はありません。新しい ZIP は別フォルダに展開し、旧ファイル、鍵、台帳を移さないでください。[HTTPS 版と実機試験](STAGING_FINAL.md) は下記の確認後に進めます。
+
+1. [ステージングの Database Settings](https://supabase.com/dashboard/project/ogoisztrzwhmkqdzoczg/database/settings) → SSL Configuration → Download certificate から公式 CA 証明書を取得します。SSL Enforcement 自体は変更しません。リンク先の Ref とプロジェクト名を確認し、配布元が不明な証明書や接続時に表示されたサーバー証明書は追加しません。
+2. ZIP 展開先の `build.cjs` があるフォルダをエクスプローラーで開き、アドレス欄に `powershell` と入力して Enter。Node 26.15.0 で次を実行します。CA は公開証明書ですが、信頼設定を変更するため、PC 内の自分だけが変更できる保管先を使います。下の入力欄にはダウンロードした PEM 形式のファイルの絶対パスを入力します。拡張子は .crt でも構いません。
+
+```powershell
+npm.cmd ci --prefix tools --ignore-scripts --no-fund --no-audit
+if ($LASTEXITCODE -ne 0) { throw 'npm failed' }
+node --test tests/staging.cjs
+if ($LASTEXITCODE -ne 0) { throw 'CLI checks failed' }
+$ca = (Read-Host 'Full path of Supabase CA').Trim().Trim('"')
+$ca = (Resolve-Path -LiteralPath $ca -ErrorAction Stop).Path
+if (!(Select-String -LiteralPath $ca -SimpleMatch '-----BEGIN CERTIFICATE-----' -Quiet)) { throw 'PEM required' }
+$env:NODE_EXTRA_CA_CERTS = $ca
+$env:CV_STAGING_REF = 'ogoisztrzwhmkqdzoczg'
+$env:CV_STAGING_POOLER = 'aws-1-ap-northeast-1.pooler.supabase.com'
+node -e "const t=require('node:tls');if(!t.getCACertificates('extra').length)process.exit(1);console.log('CA loaded')"
+if ($LASTEXITCODE -ne 0) { throw 'CA load failed' }
+node .\tools\staging-db.cjs check
+```
+
+3. `CA loaded` と表示され、接続先が Connect → Session pooler の Host と同じであることを確認します。パスワードは Node の非表示プロンプトにだけ入力します。合格は `PASS ogoisztrzwhmkqdzoczg check staging permissions verified`。終了後はこのウィンドウを閉じます。Node は起動時に追加 CA を読みます。永続設定は不要です。TLS 検証とホスト名照合を維持します。公式 CA で解決しない場合は中間証明書、時計、組織の TLS 検査、接続先を確認して停止してください。
+4. `CONFIG` は環境変数・引数、`DNS` はホスト名、`TCP` は回線・5432番、`TLS` は証明書、`AUTH` は DB ユーザーとパスワード、`DB_PERMISSION` は DB ロールの権限、`SQL` は適用段階、`VERIFY` は検査列を確認します。`CONNECT` は分類できなかった接続障害です。接続断は check で現状を再確認し、初期化や権限の一括付与をしないでください。共有するのは分類と失敗列だけです。
+
+### Turnstile のキーを間違えた場合
+
+[Cloudflare Turnstile](https://dash.cloudflare.com/?to=/:account/turnstile) でステージング専用ウィジェットを選びます。**Site Key** は HTML に載る公開識別子で、ブラウザ用 PowerShell の `CV_STAGING_TURNSTILE_SITE_KEY` に設定します。**Secret Key** はサーバーでの Siteverify 用です。[ステージングの Authentication](https://supabase.com/dashboard/project/ogoisztrzwhmkqdzoczg/auth/providers) → Bot and Abuse Protection / Attack Protection → CAPTCHA → Turnstile の秘密欄にだけ設定します。同じウィジェットの組を使ってください。
+
+ビルドの形式検査は誤入力を減らすためのものです。Cloudflare の公式仕様は公開用と検証用を用途で区別しており、文字列の長さや接頭辞で種類・有効性・組の一致を保証できません。形式エラー時は配信せず、PowerShell を閉じ、ダッシュボードから正しい Site Key を再取得します。Secret Key をブラウザ側に入れた可能性があれば秘密をローテーションし、Supabase の秘密欄も更新してから再ビルドします。成功判定には実際の新規ゲスト認証も必要です。CAPTCHA を無効にして回避しないでください。
+
+公式資料　[Supabase SSL](https://supabase.com/docs/guides/platform/ssl-enforcement) ・ [Node 26 の追加 CA](https://nodejs.org/docs/latest-v26.x/api/cli.html#node_extra_ca_certsfile) ・ [Turnstile の鍵](https://developers.cloudflare.com/turnstile/get-started/) ・ [サーバー検証](https://developers.cloudflare.com/turnstile/get-started/server-side-validation/) ・ [鍵の更新](https://developers.cloudflare.com/turnstile/troubleshooting/rotate-secret-key/)
+
 ## 1　準備とキーの区別
 
 1. [PR #20](https://github.com/251205102-prog/cup-vision/pull/20) の Commits → 使用するコミット → Browse files → Code → Download ZIP を選びます。新規フォルダ `%LOCALAPPDATA%\CV20-staging` に展開します。その直下に `cup-vision-…` が1つあり、中に `build.cjs` と `tools` がある状態にします。古い ZIP と混ぜないでください。
@@ -30,7 +64,7 @@ $env:CV_STAGING_REF = 'ogoisztrzwhmkqdzoczg'
 
 DB パスワードはコマンドライン、環境変数、.env、ソース、チャット、GitHub に書きません。Secret key、service_role、個人用アクセストークンは使いません。入力先を間違えた場合は停止し、漏えいの可能性がある認証情報を発行元で交換してください。端末や OS による記録やプロセスメモリの読み取りを完全には防げません。信頼できる PC を使い、クリップボード履歴やクラウド同期にも注意してください。
 
-## 2　ウィンドウ A で DB を構築
+## 2　未構築の空 DB 専用（現在のステージングでは実行禁止）
 
 先に上の準備ブロックを実行しておきます。依存関係を固定版から導入します。
 
@@ -106,7 +140,7 @@ node .\tools\staging-site.cjs
 
 - ビルドだけを確認する場合は `node build.cjs --staging` を使います。成果物は `dist-staging` に入ります。公開キーの所属確認はサーバー起動時のみです。通常ビルドの `dist`、ソースの index.html、リポジトリ直下の静的サーバーは使用禁止です。
 - 本番の既知の URL・キーの混入を検出するとビルドを中断します。CSP の HTTPS/WSS、Google の戻り先、セッションキー、PeerJS のハブ・フレンド部屋を分離しています。PeerJS Cloud 自体は共通サービスを使います。通常ビルドはステージング変数があると停止します。
-- ループバック限定です。スマートフォンから PC の LAN IP に接続する用途には使えません。スマホで認証アプリの QR を読み取ることは可能です。スマホでゲーム自体を試すには別途専用 HTTPS ホストとコールバックの設計が必要です。
+- ループバック限定です。スマートフォンから PC の LAN IP に接続する用途には使えません。スマホで認証アプリの QR を読み取ることは可能です。スマホからは [専用 HTTPS 版](STAGING_FINAL.md) を使用します。
 - この構成では新しい配信先、GitHub 連携、管理鍵、追加の有料サービスは不要です。Free の DB 容量、Auth、Realtime、通信量と Cron の実行ログは消費します。5秒周期の切断処理を含む既存の4ジョブが稼働します。ダッシュボードで Usage と Cron の結果を確認してください。
 
 ## 5　動作確認

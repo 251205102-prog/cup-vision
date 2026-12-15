@@ -35,7 +35,7 @@ async function check(db){
     throw Error('Staging checks failed: '+failures.join(', '));
   }
 }
-async function install(db,{dry=false,lab=false}={}){
+async function install(db,{dry=false,lab=false,stage=()=>{}}={}){
   await db.query('begin');
   try{
     await db.query(`set local lock_timeout='5s';set local statement_timeout='90s';
@@ -55,13 +55,16 @@ async function install(db,{dry=false,lab=false}={}){
     await db.query(`do $$ begin if exists(select from cron.job where jobname like 'cv-%')
       then raise exception 'existing jobs';end if;end $$;`);
     for(const name of migrations){
+      stage(name);
       if(name==='erasure_realtime')
         await db.query('update cv_ops.erasure_gate set project_ref=$1 where singleton and project_ref is null',[ref]);
       let sql=body(name);
       if(lab)sql=sql.replace('create extension if not exists pg_cron;','');
       await db.query(sql);
     }
+    stage('verify');
     await check(db);
+    stage('finish');
     await db.query(dry?'rollback':'commit');
   }catch(e){await db.query('rollback').catch(()=>{});throw e;}
 }
@@ -82,28 +85,61 @@ async function password(){
     });
   }finally{input.close();stderr.write('\n');}
 }
+// Never print a driver message, stack, connection options, SQL, or arbitrary error code.
+let phase='config';
+function diagnostic(error,at){
+  const code=error?.code;
+  if(error.message==='Cancelled')return 'CANCELLED 入力を取り消しました。';
+  if(error.message==='Interactive terminal required')return 'CONFIG Interactive terminal required';
+  if(error.message==='Choose plan, install with exact ref, or check')return 'CONFIG Choose plan, install with exact ref, or check';
+  if(error.message==='dedicated empty staging required'||error.message==='existing jobs')
+    return 'STATE 既存の構成を検出しました。初期化せず check を実行してください。';
+  if(['ENOTFOUND','EAI_AGAIN','ENODATA'].includes(code))return 'DNS 東京の Session pooler の Host と名前解決を確認してください。';
+  if(['ETIMEDOUT','ECONNREFUSED','ECONNRESET','EHOSTUNREACH','ENETUNREACH','EPIPE'].includes(code)
+    ||error.message==='timeout expired')return 'TCP ポート5432と回線を確認し、切断後は check で状態を確認してください。';
+  if(['SELF_SIGNED_CERT_IN_CHAIN','DEPTH_ZERO_SELF_SIGNED_CERT','UNABLE_TO_VERIFY_LEAF_SIGNATURE',
+     'UNABLE_TO_GET_ISSUER_CERT_LOCALLY','CERT_HAS_EXPIRED','CERT_NOT_YET_VALID','ERR_TLS_CERT_ALTNAME_INVALID'].includes(code)
+     || /^ERR_(TLS|SSL)_/.test(code) || error.message==='The server does not support SSL connections')
+    return 'TLS 公式CA、NODE_EXTRA_CA_CERTS、ホスト名、端末時刻を確認してください。検証は解除しないでください。';
+  if(['28P01','28000'].includes(code)||/password authentication failed/i.test(error.message))
+    return 'AUTH ステージングの DB パスワードと Session pooler のユーザーを確認してください。';
+  if(code==='42501')return 'DB_PERMISSION ロールと対象オブジェクトの権限を確認してください。一括付与しないでください。';
+  if(at==='verify'){
+    const cols=['schemas','rls','table_acl','service_acl','rpc_acl','chat','realtime','guard','jobs','safe_default'];
+    const failed=cols.filter(k=>error.message?.startsWith('Staging checks failed: ')&&error.message.slice('Staging checks failed: '.length).split(', ').includes(k));
+    return 'VERIFY 権限検査に失敗しました。supabase_staging_check.sql を確認してください。 '+failed.join(', ');
+  }
+  if(at==='config')return 'CONFIG Check staging configuration. Ref、Host、依存関係と環境変数の混在を確認してください。';
+  if(at==='connect')return 'CONNECT 接続を確立できません。Pooler とプロジェクトの稼働を確認してください。';
+  if(at==='finish')return 'SQL 実行結果が不明です。再適用せず check してください。';
+  return 'SQL 実行失敗 '+(migrations.includes(at)?'supabase_'+at+'.sql':'初期確認');
+}
+
 async function main(){
   const [mode,confirmation]=process.argv.slice(2);
-  if(!['plan','install','check'].includes(mode)||process.argv.length!==(mode==='install'?5:3)||(mode==='install'&&confirmation!==ref))
+  if(!['plan','install','check'].includes(mode)||process.argv.length!==(mode==='install'?4:3)||(mode==='install'&&confirmation!==ref))
     throw Error('Choose plan, install with exact ref, or check');
-  const {Client}=require('pg');
   const target=connection(process.env);
   console.log('CUP-VISION-Staging',ref,target.host,mode);
-  const db=new Client({...target,password:await password()});
+  const input=await password();
+  const {Client}=require('pg');
+  const db=new Client({...target,password:input});
   db.on('error',()=>{process.exitCode=1;console.error('Session lost. Run check before retrying.');});
   try{
+    phase='connect';
     await db.connect();
+    phase='sql';
     if(mode==='check'){
       await db.query('begin read only');
+      phase='verify';
       await check(db);
       await db.query('commit');
-    }else await install(db,{dry:mode==='plan'});
+    }else await install(db,{dry:mode==='plan',stage:name=>{phase=name;}});
     console.log('PASS',ref,mode,mode==='plan'?'ROLLED BACK':'staging permissions verified');
   }finally{await db.end().catch(()=>{});}
 }
 if(require.main===module)main().catch(e=>{
-  const reason=/^(Staging checks failed: [a-z_, ]*|Interactive terminal required|Cancelled|Check staging configuration|Choose plan, install with exact ref, or check|dedicated empty staging required|existing jobs)$/.test(e.message)?e.message:'Check TLS, project, database privileges and migration prerequisites';
-  console.error('STOP',reason,/^[0-9A-Z]{5}$/.test(e.code)?e.code:'');
+  console.error('STOP',diagnostic(e,phase));
   process.exitCode=1;
 });
-module.exports={ref,connection,body,install,check};
+module.exports={ref,connection,body,install,check,diagnostic};
