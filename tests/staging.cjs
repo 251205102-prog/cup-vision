@@ -40,6 +40,21 @@ test('staging fixes DB and build targets and refuses mixed settings before a con
  }
  build(stage,opts);
  const page=read('index.html'),headers=read('_headers');
+ const web=['--staging-https'];
+ assert.throws(()=>build(web,opts));
+ assert.throws(()=>build(web,{...opts,CV_STAGING_TURNSTILE_SITE_KEY:''}));
+ build(web,{...opts,CV_STAGING_TURNSTILE_SITE_KEY:'0x'+'a'.repeat(22)});
+ const remote=f=>read(f,'dist-staging-https');
+ assert.match(remote('account.js'),/https:\/\/cup-vision-staging\.unkn0wn-games\.workers\.dev/);
+ assert.doesNotMatch(remote('account.js'),/localhost/);
+ for(const f of ['index','terms','about','privacy','contact']){
+   assert.match(remote(f+'.html'),/body::after,dialog\[open\]::after/);
+   assert.match(remote(f+'.html'),/noindex/);
+ }
+ const rules=JSON.parse(remote('worker-headers.json'));
+ assert.ok(rules['Content-Security-Policy'].includes(ref));
+ assert.doesNotMatch(remote('index.html')+remote('_headers'),/rpcktfgokbtqfgwiavlt|cupvision-v4-room|cupvision-v6-mm-hub/);
+ assert.equal(read('index.html'),page);
  assert.ok(page.includes(key)&&page.includes('https://'+ref+'.supabase.co'));
  assert.ok(page.includes('cv-stage-v4-room-')&&page.includes('cv-stage-v6-mm-hub'));
  assert.ok(read('account.js').includes('http://localhost:43120'));

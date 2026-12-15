@@ -2,3 +2,8 @@
 
 /tools/node_modules/
 /dist-staging/
+/dist-staging-https/
+/staging-worker/node_modules/
+**/.wrangler/
+**/.dev.vars*
+**/.env*
