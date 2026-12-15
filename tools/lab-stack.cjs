@@ -49,7 +49,7 @@ function installDecoder(id){
    }
  }finally{fs.rmSync(folder,{recursive:true,force:true});}
 }
-async function stack(test){
+async function stack(test,initialize){
  const network='cv20-'+randomBytes(6).toString('hex'),containers=[],clients=[];
  const password=randomBytes(24).toString('hex'),secret=randomBytes(40).toString('hex');
  const local='127.0.0.1';
@@ -118,7 +118,8 @@ async function stack(test){
    const ok=async url=>(await fetch(url,{redirect:'error',signal:AbortSignal.timeout(1500)})).ok;
    await waitFor(()=>ok(auth+'/health'));
    await waitFor(()=>ok(other+'/health'));
-   for(const f of ['setup','test_tools','security','cron_retention','integrity','integrity_enforce','integrity_maintenance',
+   if(initialize)await initialize(db);
+   else for(const f of ['setup','test_tools','security','cron_retention','integrity','integrity_enforce','integrity_maintenance',
      'operations','operations_maintenance','deletion_requests','deletion_guard','erasure','admin_mfa','admin_mfa']){
      await db.query(sql(f).replace('create extension if not exists pg_cron;',''));
    }

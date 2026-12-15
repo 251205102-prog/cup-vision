@@ -13,7 +13,13 @@ function publicKey(value) {
   } catch { return false; }
 }
 if (!key || !publicKey(key[1])) throw Error('Use only a Supabase publishable or anon key');
-const sitekey=(process.env.CV_TURNSTILE_SITE_KEY || '').trim();
+const stage=process.argv[2]==='--staging' ? require('./tools/staging-site.cjs').config(process.env,key[1]) : null;
+if(!stage && (process.argv[2]||Object.keys(process.env).some(k=>k.startsWith('CV_STAGING_'))))
+  throw Error('Use node build.cjs --staging in a separate staging shell');
+const output=stage?'dist-staging':'dist';
+const host=stage?.host||'rpcktfgokbtqfgwiavlt.supabase.co';
+if(stage)html=stage.index(html);
+const sitekey=(stage?.sitekey??process.env.CV_TURNSTILE_SITE_KEY??'').trim();
 if (sitekey && !/^(?:0x[\w-]{20,24}|[123]x0{20}A[AB])$/.test(sitekey))
   throw Error('Expected a public Turnstile site key');
 html=html.replace('/* TURNSTILE_SITE_KEY */ ""',JSON.stringify(sitekey));
@@ -49,7 +55,7 @@ const csp = [
   "default-src 'self'", "script-src 'self' "+inline.join(' ')+challenge,
   sitekey ? 'frame-src'+challenge : "frame-src 'none'",
   "style-src 'self' 'unsafe-inline'", "img-src 'self' data: blob:",
-  "connect-src 'self' https://rpcktfgokbtqfgwiavlt.supabase.co wss://rpcktfgokbtqfgwiavlt.supabase.co https://0.peerjs.com wss://0.peerjs.com"+challenge,
+  `connect-src 'self' https://${host} wss://${host} https://0.peerjs.com wss://0.peerjs.com`+challenge,
   "object-src 'none'", "base-uri 'none'", "frame-ancestors 'none'", "form-action 'self'"
 ].join('; ');
 const headers = `/*
@@ -61,23 +67,31 @@ const headers = `/*
 `;
 // Fail closed if a stale asset, SQL file, secret or symlink would be published.
 function checkTree(dir='') {
-  for (const entry of fs.readdirSync(path.join('dist',dir),{withFileTypes:true})) {
+  for (const entry of fs.readdirSync(path.join(output,dir),{withFileTypes:true})) {
     const name=dir+entry.name;
     if (entry.isDirectory()) checkTree(name+'/');
     else if (!entry.isFile() || !(files.has(name) || name==='_headers' || name==='test-tools.js'))
       throw Error('Unexpected file in dist: '+name);
   }
 }
-fs.mkdirSync('dist',{recursive:true});
-if (fs.lstatSync('dist').isSymbolicLink()) throw Error('Invalid dist');
+fs.mkdirSync(output,{recursive:true});
+if (fs.lstatSync(output).isSymbolicLink()) throw Error('Invalid dist');
 checkTree();
-if (!files.has('test-tools.js')) fs.rmSync('dist/test-tools.js',{force:true});
+if (!files.has('test-tools.js')) fs.rmSync(path.join(output,'test-tools.js'),{force:true});
 for (const file of files) {
-  const dest = path.join('dist',file);
+  const dest = path.join(output,file);
   fs.mkdirSync(path.dirname(dest),{recursive:true});
   if (file==='index.html') fs.writeFileSync(dest,html);
+  else if(stage && file==='account.js') fs.writeFileSync(dest,stage.account(fs.readFileSync(file,'utf8')));
   else if(pages.has(file)) fs.writeFileSync(dest,pages.get(file));
   else fs.copyFileSync(file,dest);
 }
-fs.writeFileSync('dist/_headers',headers);
-console.log('Published',...files,'_headers');
+fs.writeFileSync(path.join(output,'_headers'),headers);
+if(stage){
+  for(const file of [...files,'_headers']){
+    const data=fs.readFileSync(path.join(output,file));
+    if(['rpcktfgokbtqfgwiavlt',key[1],'cup-vision.unkn0wn-games.workers.dev'].some(value=>data.includes(value)))
+      throw Error('Production reference in staging output');
+  }
+}
+console.log('Built',output,...files,'_headers');
