@@ -12,3 +12,7 @@ GitHub の仕様上、workflow_dispatch で起動するには既定ブランチ�
 - 所有者による別途承認付き配信の前に、ステージングの既知正常なWorker version IDと現配信を記録し、バインディング名/typeだけを確認します。配信後に匿名のトップ・JS・プライバシーページが既存チームのAccessログインへ転送されること、許可済みアカウントのゲーム表示、ステージングAuthのみへの接続を確認。失敗時は試験停止。既知正常でステージング保護が確認済みの版のみ復旧候補。WorkerロールバックはSupabaseやAccessの変更を戻しません。
 
 公式: [workflow_dispatch](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow#defining-inputs-for-manually-triggered-workflows) / [環境保護とプラン](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/review-deployments) / [Worker Secrets](https://developers.cloudflare.com/workers/configuration/secrets/) / [Workerロールバック](https://developers.cloudflare.com/workers/versions-and-deployments/rollbacks/)。
+
+## 第10弾の変更
+
+PR #20 の対象ブランチへの push で、Secretsなしのダミー版dry-runだけが自動実行されます。手動起動の既定ブランチ要件は変わりません。配信・有効化・ロールバックの権限は追加していません。
