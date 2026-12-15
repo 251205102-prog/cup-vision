@@ -43,3 +43,31 @@ test('deny unauthenticated access to every asset, including login and scripts',a
   assert.match(ok.headers.get('cache-control'),/no-store/);
   assert.equal(ok.headers.get('content-security-policy'),"default-src 'self'");
 });
+
+test('staging routes always invoke the isolated Worker, including authenticated subresources',async()=>{
+  const {readFileSync}=await import('node:fs');
+  const cfg=JSON.parse(readFileSync(new URL('wrangler.jsonc',import.meta.url)));
+  assert.equal(cfg.name,'cup-vision-staging');
+  assert.equal(cfg.preview_urls,false);
+  assert.equal(cfg.assets.run_worker_first,true);
+  assert.equal(cfg.assets.directory,'../dist-staging-https');
+  assert.equal(cfg.assets.html_handling,'none');
+  assert.equal(cfg.routes,undefined);
+  assert.equal(cfg.route,undefined);
+  const origin='https://cup-vision-staging.unkn0wn-games.workers.dev';
+  const {publicKey,privateKey}=await generateKeyPair('RS256');
+  const aud='a'.repeat(64), email='test@example.invalid';
+  const jwt=await new SignJWT({iss:'https://stage.cloudflareaccess.com',aud:[aud],email,sub:'user',type:'app'})
+    .setProtectedHeader({alg:'RS256'}).setIssuedAt().setExpirationTime('5m').sign(privateKey);
+  const run=gate({},()=>publicKey);
+  const hits=[];
+  const env={CV_ACCESS_TEAM:'stage',CV_ACCESS_AUD:aud,CV_ACCESS_EMAILS:'other@example.invalid, '+email,
+    ASSETS:{fetch:req=>{hits.push(req.url);return new Response('script');}}};
+  const request=(method,path)=>new Request(origin+path,{method,headers:{'Cf-Access-Jwt-Assertion':jwt}});
+  for(const path of ['/account.js','/operations.css','/assets/cup.webp','/privacy.html'])
+    assert.equal((await run(request('GET',path+'?code=synthetic'),env)).status,200);
+  assert.deepEqual(hits.map(h=>h.slice(origin.length)),['/account.js','/operations.css','/assets/cup.webp','/privacy.html']);
+  assert.equal((await run(request('POST','/account.js'),env)).status,403);
+  assert.equal((await run(request('GET','/account.js'),{...env,CV_ACCESS_EMAILS:'removed@example.invalid'})).status,403);
+  assert.equal(hits.length,4);
+});
