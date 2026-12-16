@@ -1,0 +1,62 @@
+name: CUP VISION encrypted staging read proof
+on:
+  push:
+    branches: [staging-control]
+    paths: ['.github/workflows/cv14-private-attestation.yml']
+permissions: {}
+concurrency:
+  group: cv14-staging-control
+  cancel-in-progress: false
+jobs:
+  attest:
+    if: >-
+      github.repository == '251205102-prog/cup-vision' &&
+      github.event_name == 'push' &&
+      github.ref == 'refs/heads/staging-control' &&
+      github.ref_protected
+    environment: cv14-staging-control
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Record encrypted read-only staging evidence
+        if: vars.CV14_STAGING_AUTH_ENABLED == 'true'
+        env:
+          CV14_STAGING_CF_ACCOUNT_ID: ${{ vars.CV14_STAGING_CF_ACCOUNT_ID }}
+          CV14_STAGING_ACTIVE_VERSION: ${{ vars.CV14_STAGING_ACTIVE_VERSION }}
+          CV14_STAGING_CF_TOKEN: ${{ secrets.CV14_STAGING_CF_TOKEN }}
+          CV14_RECIPIENT: |
+            -----BEGIN PUBLIC KEY-----
+            MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAnsHQYqjLOJ1XmohSarrt
+            W1+Ka7VZPJBVVNmQgccJou2RHBD7kOS44mmY4ha5LvqxZgOaA2/z+8e2ZBfo0zoC
+            gZWV7fKtnowmkN6JBgS+leeKs1SPWZ2S01uW7PQel7zfpOPC6wbUbwdU2c8Cq09C
+            mMs7pdF7JNWnd7WrZxJMjLJVvzA2adHl6l9adDbMXV3cYo0h2I2XLEWmvmSkVITB
+            pHxtsYN91bZqqZ56WMYW8reBEMyAfUnsq+XU5GU8LvDfAUXvrCZYrHJzQeul+4JN
+            2mcVHNdx0Np8SWlmjVrz/EfM7LjOWyPVO+g1TlVfjyKjCBpNrhDwp6DMaEP4J4XO
+            BwIDAQAB
+            -----END PUBLIC KEY-----
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          node <<'NODE'
+          const { createPublicKey, publicEncrypt, constants } = require('node:crypto');
+          const { discoverCloudflareStagingDeploymentFingerprint } = require('./tools/cloudflare-staging-auth.cjs');
+          async function main() {
+            const e=process.env;
+            if (e.GITHUB_SHA!==e.GITHUB_WORKFLOW_SHA || e.GITHUB_WORKFLOW_REF!=='251205102-prog/cup-vision/.github/workflows/cv14-private-attestation.yml@refs/heads/staging-control' || !/^[a-f0-9]{40}$/.test(e.GITHUB_SHA) || !/^\d{1,20}$/.test(e.GITHUB_RUN_ID) || !/^\d{1,3}$/.test(e.GITHUB_RUN_ATTEMPT)) throw Error();
+            const r=await discoverCloudflareStagingDeploymentFingerprint({token:e.CV14_STAGING_CF_TOKEN,accountId:e.CV14_STAGING_CF_ACCOUNT_ID,expectedVersionId:e.CV14_STAGING_ACTIVE_VERSION});
+            if (r?.readOnly!==true || r.code!=='STAGING_DEPLOYMENT_FINGERPRINT_DISCOVERED' || !/^[a-f0-9]{64}$/.test(r.fingerprint)) throw Error();
+            const plain=JSON.stringify(['cv14-stage-read-v1',e.GITHUB_SHA,e.GITHUB_RUN_ID,e.GITHUB_RUN_ATTEMPT,Date.now(),r.fingerprint]);
+            const cipher=publicEncrypt({key:createPublicKey(e.CV14_RECIPIENT),padding:constants.RSA_PKCS1_OAEP_PADDING,oaepHash:'sha256'},Buffer.from(plain));
+            console.log('CV14_SEALED_STAGE_READ_V1 '+cipher.toString('base64url'));
+          }
+          main().catch(()=>{console.error('CV14_READ_ATTESTATION_FAILED');process.exitCode=2;});
+          NODE
