@@ -1,0 +1,61 @@
+name: CUP VISION staging one public asset bytes proof (one shot)
+on:
+  push:
+    branches: [staging-control]
+    paths: ['.github/workflows/cv14-asset-bytes.yml']
+permissions: {}
+concurrency:
+  group: cv14-staging-control
+  cancel-in-progress: false
+jobs:
+  bytes-only:
+    if: >-
+      github.repository == '251205102-prog/cup-vision' &&
+      github.event_name == 'push' &&
+      github.ref == 'refs/heads/staging-control' &&
+      github.ref_protected
+    environment: cv14-staging-control
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Install exact independently reviewed control modules without secrets
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          mkdir -m 700 "$RUNNER_TEMP/cv14-reviewed"
+          cp tools/cloudflare-staging-auth.cjs "$RUNNER_TEMP/cv14-reviewed/"
+          cd "$RUNNER_TEMP/cv14-reviewed"
+          base=https://raw.githubusercontent.com/251205102-prog/cup-vision/a3ffc506c7038ef8abd02dfe300be6578818b012/tools
+          for module in cloudflare-staging-assets-unattached cv14-asset-bytes-once; do
+            curl --fail --silent --show-error --proto '=https' --globoff --max-time 12 --max-filesize 22000 --output "$module.cjs" "$base/$module.cjs"
+          done
+          curl --fail --silent --show-error --proto '=https' --globoff --max-time 12 --max-filesize 40000 --output operations.js https://raw.githubusercontent.com/251205102-prog/cup-vision/0cb4839ca90398344d7bd1f14d00fc845a421250/operations.js
+          printf '%s\n' \
+            '6314c1aea3a675c609297b8e3b60fc78539334cb9aab6bbac19d8327bc9f06ae  cloudflare-staging-auth.cjs' \
+            'fb6d7516c8461e2c66394ce1199edd41569e41d0951edf4c2a7e7589df598c2f  cloudflare-staging-assets-unattached.cjs' \
+            '53bcf234e76c0256c39fa940b03ea0dffee03de42bcbcb8c5e6effacaa70ce3a  cv14-asset-bytes-once.cjs' \
+            '18db475779b94fd198f461941b3cd6fcbb791865479f6345c5893d8c4bc00e53  operations.js' | sha256sum -c
+      - name: Send one approved public staging asset (no version or deploy)
+        if: vars.CV14_STAGE_BYTES_INTENT != '' && github.run_attempt == '2'
+        shell: bash
+        env:
+          CV14_STAGE_BYTES_INTENT: ${{ vars.CV14_STAGE_BYTES_INTENT }}
+          CV14_STAGING_DEPLOYMENT_FINGERPRINT: ${{ secrets.CV14_STAGING_DEPLOYMENT_FINGERPRINT }}
+          CV14_STAGING_CF_ACCOUNT_ID: ${{ vars.CV14_STAGING_CF_ACCOUNT_ID }}
+          CV14_STAGING_ACTIVE_VERSION: ${{ vars.CV14_STAGING_ACTIVE_VERSION }}
+          CV14_STAGING_CF_TOKEN: ${{ secrets.CV14_STAGING_CF_TOKEN }}
+        run: |
+          set -euo pipefail
+          [[ "$CV14_STAGE_BYTES_INTENT" == "$GITHUB_SHA:$GITHUB_RUN_ID:$GITHUB_RUN_ATTEMPT" ]]
+          node "$RUNNER_TEMP/cv14-reviewed/cv14-asset-bytes-once.cjs" "$RUNNER_TEMP/cv14-reviewed/operations.js"
