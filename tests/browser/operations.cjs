@@ -8,6 +8,9 @@ const root=path.resolve('dist'),origin='http://localhost:3437';
 const captures=process.env.CV_SCREENSHOTS;
 async function run(db,browser){
   await install(db);
+  const {migrate,enable,executor,elevated}=require('../erasure-fixture.js');
+  await migrate(db);
+  await enable(db);
   await db.exec(`insert into cv_ops.settings(started) values(now()-interval '30 days');
     insert into cv_ops.activity
     select (now() at time zone 'Asia/Tokyo')::date-d,id,
@@ -36,10 +39,17 @@ async function run(db,browser){
     const p=await ctx.newPage();
     p.setDefaultTimeout(8000);
     p.on('pageerror',e=>errors.push(e.message));
-    p.on('dialog',d=>{errors.push(d.message());d.dismiss();});
+    p.on('dialog',d=>{
+      if(d.message().startsWith('このアカウントの消去')||d.message().startsWith('対象者の意思'))return d.accept();
+      errors.push(d.message());d.dismiss();
+    });
+    const factor=(await db.query('select factor_id from auth.sessions where user_id=$1',[uid])).rows[0].factor_id;
+    await p.exposeFunction('verifyTestFactor',async()=>{
+      await db.query("update auth.mfa_amr_claims set updated_at=clock_timestamp() where session_id=md5($1)::uuid",[uid]);
+    });
     await p.exposeFunction('rpc',(name,args={})=>db.transaction(async tx=>{
       assert.match(name,/^cv_[a-z0-9_]+$/);calls.push(name);
-      await tx.exec("set local test.uid='"+uid+"';"+claims(uid)+"set local role authenticated;select cv_data_guard()");
+      await tx.exec("set local test.uid='"+uid+"';"+elevated(uid)+"set local role authenticated;select cv_data_guard()");
       const params=Object.keys(args).map((k,n)=>{assert.match(k,/^[a-z0-9_]+$/);return k+'=> $'+(n+1);});
       const values=Object.values(args).map(x=>x && typeof x==='object'?JSON.stringify(x):x);
       const {rows}=await tx.query('select * from '+name+'('+params+')',values);
@@ -48,9 +58,12 @@ async function run(db,browser){
       if(e.message!=='ops_forbidden') errors.push(name+' '+e.message);
       return {error:{code:e.code,message:e.message}};
     }));
-    await p.addInitScript(uid=>{window.supabase={createClient:()=>({
-      auth:{getSession:async()=>({data:{session:{user:{id:uid,is_anonymous:true}}}})},rpc:window.rpc
-    })};},uid);
+    await p.addInitScript(({uid,factor})=>{window.supabase={createClient:()=>({
+      auth:{mfa:{
+        listFactors:async()=>({data:{all:[{id:factor,factor_type:'totp',status:'verified',friendly_name:'管理端末'}]}}),
+        challengeAndVerify:async({factorId})=>{if(factorId!==factor)throw Error('factor');await window.verifyTestFactor();return {data:{}};}
+      },getSession:async()=>({data:{session:{user:{id:uid,is_anonymous:true}}}})},rpc:window.rpc
+    })};},{uid,factor});
     await p.goto(origin);
     await p.click('#agreeTerms');
     return p;
@@ -81,6 +94,13 @@ async function run(db,browser){
     await p.click('#opsOpen');
     await p.waitForSelector('.op-tile');
     await snap('overview');
+    await nav('security');
+    await p.getByText('AAL2 確認済み').waitFor();
+    await snap('security-desktop');
+    await p.setViewportSize({width:390,height:844});
+    await snap('security-phone');
+    await p.setViewportSize({width:820,height:1180});
+    await snap('security-tablet');
     await p.setViewportSize({width:820,height:1180});
     await nav('analytics');await p.waitForSelector('.op-graph');
     await snap('analytics-tablet');
@@ -132,12 +152,70 @@ async function run(db,browser){
     await p.waitForTimeout(300);
     assert.equal(calls.slice(count).filter(k=>k.startsWith('cv_ops')).length,0);
     await p.click('#opsOpen');await p.waitForSelector('.op-tile');
+    const applicant=await setup(id(3));
+    await applicant.click('#accountOpen');await applicant.click('#deletionOpen');
+    await applicant.click('#deletionAction');await applicant.click('#deletionSend');
+    await applicant.locator('#deletionStatus').filter({hasText:'受付済み'}).waitFor();
+    await applicant.click('#deletionClose');
+    await nav('deletions');
+    const verify=async page=>{
+      await page.getByLabel('6桁の認証コード').fill(String(Math.floor(100000+Math.random()*900000)));
+      await page.getByText('コードを確認',{exact:true}).click();
+    };
+    const change=async v=>{
+      await review.selectOption(v);
+      await p.locator('#cvOps .op-card button').first().click();
+      if(v==='ready')await verify(p);
+      await p.getByText('申請の対応状況を保存しました。').waitFor();
+    };
+    await change('checking');
+    await applicant.click('#deletionOpen');
+    await applicant.click('#deletionConsent');
+    await applicant.locator('#deletionStatus').filter({hasText:'消去の意思を確認しました'}).waitFor();
+    await p.locator('#cvOps .op-heading button').tap();
+    await p.waitForFunction(()=>document.querySelector('.op-card option[value="ready"]'));
+    await change('ready');
+    const runner=await setup(executor);
+    await runner.click('#opsOpen');
+    await runner.click('#cvOps [data-view="deletions"]');
+    await runner.getByText('消去の影響を確認').click();
+    const input=runner.locator('[aria-label="消去確認文字列"]');
+    await input.waitFor();
+    const submit=runner.getByText('消去処理を確定する');
+    assert.ok(await submit.isDisabled());
+    for(const phone of [false,true]){
+      if(phone)await runner.setViewportSize({width:390,height:844});
+      assert.ok(await runner.locator('#cvOps .op-main').evaluate(n=>n.scrollWidth<=n.clientWidth+1));
+      if(captures)await runner.screenshot({path:path.join(captures,'confirmation-'+(phone?'phone':'desktop')+'.png')});
+    }
+    for(const box of await runner.locator('.op-check input').all())await box.check();
+    assert.ok(await submit.isDisabled());
+    await input.fill(await runner.locator('#cvOps code').textContent());
+    await submit.click();
+    await verify(runner);
+    await runner.locator('.op-card b').filter({hasText:'消去処理中'}).waitFor();
+    await db.exec("update cv_ops.erasure_jobs set frozen_at=now()-interval '2 hours'");
+    await runner.locator("#cvOps .op-heading button").tap();
+    await runner.locator(".op-card .op-warning").filter({hasText:"要確認"}).waitFor();
+    await runner.getByText(/承認申請　取消・凍結解除/).waitFor();
+    await runner.context().close();
+    await applicant.context().close();
     await db.exec('delete from cv_ops.admins');
     await p.locator('#cvOps .op-heading button').tap();
     await p.waitForSelector('#cvOps',{state:'hidden'});
     assert.equal(await p.locator('#opsOpen').isVisible(),false);
+    // The former administrator remains a regular guest and can play locally.
+    await p.tap('#cpuOpen');
+    await p.tap('#cpuPractice');
+    for(let i=0;i<2;i++){
+      await p.tap('#floorCupsLayer .pickable:first-child',{timeout:20000});
+      await p.tap('#floorStartMixBtn',{timeout:12000});
+      await p.tap('#floorFinishMixBtn',{timeout:12000});
+    }
+    await p.waitForSelector('#cpuResult:not(.hidden)',{timeout:12000});
+    assert.equal(await p.locator('#cpuRounds p').count(),4);
     assert.deepEqual(errors,[]);
-    console.log('PASS desktop, tablet, phone, XSS, role gates, search, reviews, audit, close, revocation');
+    console.log('PASS desktop, tablet, phone, XSS, role gates, search, reviews, audit, close, revocation, CPU practice');
   } catch(e) {
     console.log(errors, calls.slice(-8), (await p.locator('#cvOps').allTextContents())[0]?.slice(0,110));
     throw e;

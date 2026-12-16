@@ -1,0 +1,37 @@
+name: CUP VISION nightly staging contracts (simulation only)
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/cv14-nightly-contract.yml'
+      - 'tools/*'
+      - 'tests/*'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cv14-nightly-contract-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  contracts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Test staging contracts without outbound network or credentials
+        run: |
+          sudo unshare --net -- setpriv --reuid="$(id -u)" --regid="$(id -g)" --init-groups \
+            env -i PATH="$PATH" HOME="$HOME" node --test \
+              tests/cloudflare-staging-auth.cjs tests/cv14-friend-trial.cjs tests/cv14-hosted-ui.cjs \
+              tests/cv14-rollback-policy.cjs tests/nightly-stage-controller.cjs \
+              tests/nightly-stage-db.cjs tests/overnight-preflight.cjs \
+              tests/cloudflare-staging-assets-unattached.cjs tests/cv14-asset-bytes-once.cjs \
+              tests/nightly-stage-resume-process.cjs

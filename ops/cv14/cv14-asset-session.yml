@@ -1,0 +1,48 @@
+# Inert template, not auto-installed. One reviewed file-change push on the protected
+# control branch, no workflow_dispatch, schedule, automatic retries, versions or deployments.
+# Initial push is dormant. Independently approve its UUID-bound baseline and
+# exact run, SHA and single attempt before manually requesting that attempt.
+name: CUP VISION staging asset session proof (one shot)
+on:
+  push:
+    branches: [staging-control]
+    paths: ['.github/workflows/cv14-asset-session.yml']
+permissions: {}
+concurrency:
+  group: cv14-staging-control
+  cancel-in-progress: false
+jobs:
+  session-only:
+    if: >-
+      github.repository == '251205102-prog/cup-vision' &&
+      github.event_name == 'push' &&
+      github.ref == 'refs/heads/staging-control' &&
+      github.ref_protected
+    environment: cv14-staging-control
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Verify checkout
+        run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Request exactly one staging asset session, without uploading bytes
+        if: vars.CV14_STAGING_ASSET_SESSION_ENABLED == 'true'
+        env:
+          CV14_STAGING_ASSET_SESSION_ENABLED: ${{ vars.CV14_STAGING_ASSET_SESSION_ENABLED }}
+          CV14_STAGE_APPROVED_SESSION_RUN: ${{ vars.CV14_STAGE_APPROVED_SESSION_RUN }}
+          CV14_STAGE_APPROVED_SESSION_ATTEMPT: ${{ vars.CV14_STAGE_APPROVED_SESSION_ATTEMPT }}
+          CV14_STAGE_APPROVED_SESSION_SHA: ${{ vars.CV14_STAGE_APPROVED_SESSION_SHA }}
+          CV14_STAGING_DEPLOYMENT_FINGERPRINT: ${{ vars.CV14_STAGING_DEPLOYMENT_FINGERPRINT }}
+          CV14_STAGING_CF_ACCOUNT_ID: ${{ vars.CV14_STAGING_CF_ACCOUNT_ID }}
+          CV14_STAGING_ACTIVE_VERSION: ${{ vars.CV14_STAGING_ACTIVE_VERSION }}
+          CV14_STAGING_CF_TOKEN: ${{ secrets.CV14_STAGING_CF_TOKEN }}
+        run: node tools/cv14-asset-session.cjs

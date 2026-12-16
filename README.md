@@ -2,6 +2,14 @@
 
 公開先は [CUP VISION](https://cup-vision.unkn0wn-games.workers.dev/) です。
 
+## ステージングの新規構築
+
+[CUP-VISION-Staging の Windows 手順](STAGING.md) に従い、DB とブラウザを別の PowerShell で準備してください。専用出力は `dist-staging`、通常の配信対象は従来どおり `dist` です。
+
+## アカウント消去（PR #19 適用後）
+
+[第6弾の差分・隔離検証・復旧](ERASURE.md) を参照してください。本番での実消去は無効です。
+
 ## アカウント削除申請（PR #18 適用後）
 
 [申請受付・セッション確認の差分SQLと復旧手順](DELETION.md) を先に確認してください。申請・取消・管理者対応のみです。Authユーザーの直接削除は相手の履歴を破壊するため行わないでください。

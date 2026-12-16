@@ -1,5 +1,8 @@
 // Run after node build.cjs with Playwright, Chromium and @electric-sql/pglite.
-// Only local files and an isolated DB. The production URL and SDK are never used.
+// Only local files and an isolated DB. Outbound requests are blocked.
+// CV_BROWSER_SCENARIO: normal (default), friend, forfeit, chat, reconnect.
+// CV_DIST=dist-staging-https can use a build with synthetic public config.
+// This test uses a synthetic peer channel and in-memory DB, not hosted WebRTC/Realtime.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -10,6 +13,8 @@ const root = path.resolve(process.env.CV_DIST || 'dist');
 const width = Number(process.argv[2] || 820);
 const delay = Number(process.argv[3] ?? 1400);
 const origin = 'http://localhost:3437';
+const kind = process.env.CV_BROWSER_SCENARIO || 'normal';
+assert.ok(['normal','friend','forfeit','chat','reconnect'].includes(kind));
 const sql = name => fs.readFileSync('supabase_'+name+'.sql','utf8');
 
 async function run(db,browser) {
@@ -28,26 +33,38 @@ async function run(db,browser) {
   await db.exec('insert into cup_vision_profiles (user_id) select id from auth.users');
   if(tools) await db.query('insert into cv_test.developers(player) values ($1)',[ids[0].id]);
   await install(db);
-  const ctx=await browser.newContext({serviceWorkers:'block',hasTouch:true});
-  await ctx.route('**/*',r=>{
+  await db.exec("alter table auth.users add column is_anonymous boolean default true;alter table auth.sessions add column created_at timestamptz default now()");
+  if(tools)await db.exec(sql("erasure"));
+  // Browser state, storage and synthetic identities stay independent. Only app test
+  // transport messages cross contexts; no external signaling or WebRTC is used.
+  const contexts=await Promise.all([false,true].map(hasTouch=>browser.newContext({serviceWorkers:'block',hasTouch})));
+  await Promise.all(contexts.map(ctx=>ctx.route('**/*',r=>{
     const url=new URL(r.request().url());
     const file=path.resolve(root,'.'+(url.pathname==='/'?'/index.html':url.pathname));
     if(url.origin!==origin || !file.startsWith(root+path.sep) || url.pathname.startsWith('/vendor/') ||
         !fs.existsSync(file)) return r.abort();
     return r.fulfill({path:file});
-  });
-  const pages=await Promise.all([ctx.newPage(),ctx.newPage()]);
+  })));
+  const pages=await Promise.all(contexts.map(ctx=>ctx.newPage()));
   const [pc,touch]=pages;
   await touch.setViewportSize({width,height:width<500?844:1180});
-  await (await ctx.newCDPSession(pc)).send('Emulation.setTouchEmulationEnabled',{enabled:false});
-  const cdp=await ctx.newCDPSession(touch);
+  await (await contexts[0].newCDPSession(pc)).send('Emulation.setTouchEmulationEnabled',{enabled:false});
+  const cdp=await contexts[1].newCDPSession(touch);
   await cdp.send('Emulation.setTouchEmulationEnabled',{enabled:true,maxTouchPoints:5});
   const errors=[];
+  const offline=[false,false];
   for(const [i,page] of pages.entries()) {
     page.setDefaultTimeout(12000);
     page.on('pageerror',e=>errors.push(e.message));
     page.on('dialog',d=>d.dismiss());
-    await page.exposeFunction('rpc',(name,args={})=>db.transaction(async tx=>{
+    await page.exposeFunction('syntheticPeerBroadcast',async (channel,message)=>{
+      if(offline[i]||offline[1-i])return;
+      const peer=pages[1-i];
+      if(!peer.isClosed()) await peer.evaluate(([ch,msg])=>window.receiveSyntheticBroadcast?.(ch,msg),[channel,message]);
+    });
+    await page.exposeFunction('rpc',(name,args={})=>{
+      if(offline[i])return {error:{message:'Synthetic connection offline'}};
+      return db.transaction(async tx=>{
       assert.match(name,/^cv_[a-z_0-9]+$/);
       await tx.exec("set local test.uid='"+ids[i].id+"';"+claims(ids[i].id)+"set local role authenticated;select cv_data_guard()");
       // Exercise PC as first mixer at tablet width, touch first at phone width.
@@ -64,12 +81,18 @@ async function run(db,browser) {
       }
       const values=Object.values(args).map(v=>v && typeof v==='object'?JSON.stringify(v):v);
       const params=Object.keys(args).map((k,n)=>{
-        assert.match(k,/^p_[a-z_0-9]+$/);
+        const allowed={
+          cv_friend_finish:['g','p'],cv_chat_send:['p','msg'],
+          cv_chat_read:['p','before_id'],cv_chat_seen:['p','through_id']
+        }[name];
+        if (allowed) assert.ok(allowed.includes(k));
+        else assert.match(k,/^p_[a-z_0-9]+$/);
         return k+'=> $'+(n+1);
       });
       const {rows}=await tx.query('select * from '+name+'('+params+')',values);
-      return {data:rows[0]?.[name] ?? null};
-    }).catch(e=>{errors.push(name+': '+e.message);return {error:{message:e.message}};}));
+      return {data:name==='cv_chat_read'?rows:(rows[0]?.[name] ?? null)};
+    }).catch(e=>{errors.push(name+': '+e.message);return {error:{message:e.message}};});
+    });
     await page.addInitScript(({delay,uid})=>{
       sessionStorage.setItem('cv_net_debug','1');
       window.traceReasons=[];
@@ -79,6 +102,27 @@ async function run(db,browser) {
         else debug(label,...rest);
       };
       window.supabase={createClient:()=>({auth:{getSession:async()=>({data:{session:{user:{id:uid,is_anonymous:true}}}})},rpc:window.rpc})};
+      const channels=new Map();
+      class SyntheticChannel extends EventTarget {
+        constructor(name){
+          super();
+          this.name=String(name);
+          if(!channels.has(this.name)) channels.set(this.name,new Set());
+          channels.get(this.name).add(this);
+        }
+        close(){ channels.get(this.name)?.delete(this); this.closed=true; }
+        postMessage(message){
+          if(!this.closed)void window.syntheticPeerBroadcast(this.name,message).catch(()=>{});
+        }
+      }
+      window.BroadcastChannel=SyntheticChannel;
+      window.receiveSyntheticBroadcast=(name,data)=>{
+        for(const target of channels.get(name)||[]){
+          const event=new MessageEvent('message',{data});
+          target.dispatchEvent(event);
+          target.onmessage?.(event);
+        }
+      };
       const send=BroadcastChannel.prototype.postMessage;
       window.sent=[];
       window.delayedReveals=0;
@@ -112,16 +156,58 @@ async function run(db,browser) {
   try {
     await pc.goto(origin);
     await pc.click('#agreeTerms');
-    await pc.click('#openRandomMatchBtn');
-    await pc.click('#startRandomSearchBtn');
-    await touch.goto(origin+'/?autosearch=1');
+    if(kind==='friend'){
+      await pc.click('#openLiveLobbyBtn');
+      await pc.click('#createLiveRoomBtn');
+      const code=await pc.innerText('#liveRoomCodeDisplay');
+      await touch.goto(origin);
+      await touch.tap('#agreeTerms');
+      await touch.tap('#openLiveLobbyBtn');
+      await touch.fill('#joinRoomCodeInput',code);
+      await touch.tap('#joinLiveRoomBtn');
+    }else{
+      await pc.click('#openRandomMatchBtn');
+      await pc.click('#startRandomSearchBtn');
+      await touch.goto(origin);
+      await touch.tap('#agreeTerms');
+      await touch.tap('#openRandomMatchBtn');
+      await touch.tap('#startRandomSearchBtn');
+    }
+    if(kind==='forfeit'){
+      await Promise.all(pages.map(p=>phase(p,'R1/4')));
+      await pc.click('#brandHome');
+      await pc.click('#exitConfirm');
+      await touch.waitForSelector('#matchResultScreen:not(.hidden)');
+      const inspect=()=>db.query('select status,case when player_a=$1 then delta_a else delta_b end quit_delta,case when player_a=$1 then delta_b else delta_a end peer_delta from cup_vision_matches',[ids[0].id]);
+      const expected=[{status:'forfeited',quit_delta:-48,peer_delta:16}];
+      assert.deepEqual((await inspect()).rows,expected);
+      await Promise.all(pages.map(p=>p.reload()));
+      assert.deepEqual((await inspect()).rows,expected);
+      assert.deepEqual((await db.query('select rating from cup_vision_profiles where user_id=$1',[ids[0].id])).rows,[{rating:952}]);
+      assert.deepEqual((await db.query('select rating from cup_vision_profiles where user_id=$1',[ids[1].id])).rows,[{rating:1016}]);
+      assert.deepEqual(errors,[]);
+      console.log('PASS synthetic forfeit / one settlement');
+      return;
+    }
     let first;
     for (let n=1;n<=4;n++) {
       await Promise.all(pages.map(p=>phase(p,'R'+n+'/4')));
       const mixer=(await pc.innerText('#floorPhaseBadge')).includes('15秒以内')?pc:touch;
       const viewer=mixer===pc?touch:pc;
-      if(n===1) {first=mixer;assert.equal(first===pc,width>=500);}
+      if(n===1) {first=mixer;if(kind==='normal')assert.equal(first===pc,width>=500);}
       assert.equal(mixer===first,n%2===1);
+      if(kind==='reconnect' && n===1){
+        offline[1]=true;
+        await contexts[1].setOffline(true);
+        await pc.waitForSelector('#recoveryDialog[open]',{timeout:8000});
+        await touch.waitForTimeout(1000);
+        offline[1]=false;
+        await contexts[1].setOffline(false);
+        await Promise.all(pages.map(p=>p.waitForSelector('#recoveryDialog[open]',{state:'hidden',timeout:10000})));
+        assert.equal((await db.query("select count(*)::int n from cup_vision_matches where status='active' and ((player_a=$1 and grace_a=interval '0') or (player_b=$1 and grace_b=interval '0'))",[ids[1].id])).rows[0].n,1);
+        await Promise.all(pages.map(p=>phase(p,'R1/4')));
+        console.log('PASS synthetic reconnect / pause / resume same round / one grace consumed');
+      }
       console.log('round',n,mixer===pc?'mouse':'touch');
       if(n===1) await click(mixer,'#arenaDistractToggle');
       await click(mixer,'#floorStartMixBtn');
@@ -148,6 +234,21 @@ async function run(db,browser) {
       await click(viewer,'#floorCupsLayer .pickable:first-child');
     }
     await Promise.all(pages.map(p=>p.waitForSelector('#matchResultScreen:not(.hidden)')));
+    if(kind==='friend'){
+      // The result screen can arrive before the second local completion RPC.
+      let finishes;
+      for(let i=0;i<20;i++){
+        finishes=(await db.query('select count(*)::int n from cv_friend_finishes')).rows[0].n;
+        if(finishes===2)break;
+        await pc.waitForTimeout(150);
+      }
+      assert.equal(finishes,2);
+      assert.equal((await db.query('select count(*)::int n from cup_vision_matches')).rows[0].n,0);
+      assert.deepEqual((await db.query('select rating from cup_vision_profiles')).rows.map(x=>x.rating),[1000,1000]);
+      assert.deepEqual(errors,[]);
+      console.log('PASS synthetic friend / 4 rounds / no RP change');
+      return;
+    }
     const {rows}=await db.query('select status,confirmed_round,first_mix_a is not null as v2 from cup_vision_matches');
     assert.deepEqual(rows,[{status:'completed',confirmed_round:4,v2:true}]);
     assert.equal((await db.query('select count(*)::int n from cv_round_receipts')).rows[0].n,8);
@@ -155,12 +256,29 @@ async function run(db,browser) {
     const traces=await Promise.all(pages.map(p=>p.evaluate(()=>window.traceReasons)));
     assert.equal(traces[0].includes('applied'),tools);
     assert.equal(traces[1].length,0);
+    if(kind==='chat'){
+      await pc.click('#resultChat');
+      await pc.fill('#messageText','Synthetic smoke message');
+      await pc.click('#compose button');
+      await pc.locator('#messages .bubble').filter({hasText:'Synthetic smoke message'}).first().waitFor();
+      assert.deepEqual((await db.query('select seen from cv_chat_messages')).rows,[{seen:false}]);
+      await touch.tap('#resultChat');
+      await touch.locator('#messages .bubble').filter({hasText:'Synthetic smoke message'}).first().waitFor();
+      let seen;
+      for(let i=0;i<12;i++){
+        seen=(await db.query('select seen from cv_chat_messages')).rows;
+        if(seen[0]?.seen)break;
+        await touch.waitForTimeout(200);
+      }
+      assert.deepEqual(seen,[{seen:true}]);
+      console.log('PASS synthetic chat / delivery on thread open / read acknowledgement');
+    }
     assert.deepEqual(errors,[]);
     console.log('PASS',width,delay,rows);
   } catch(e) {
     for(const p of pages) console.log(await p.evaluate(()=> {
       const s=JSON.parse(sessionStorage.getItem('cv_ranked_checkpoint_v2')||'{}');
-      return {phase:s.round?.phase,round:s.live?.roundIndex,host:s.live?.isHost,received:s.wire?.received,
+      return {pagePhase:document.querySelector('#floorPhaseBadge')?.textContent,queue:document.querySelector('#mmSearchingBox')?.innerText?.slice(0,60),phase:s.round?.phase,round:s.live?.roundIndex,host:s.live?.isHost,received:s.wire?.received,
         applied:s.applied,pending:s.pending?.map(([n,m])=>[n,m.t]),sent:window.sent.slice(-3)};
     }));
     console.log(errors);

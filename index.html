@@ -1204,8 +1204,9 @@
     <p><strong>申請してもデータは消えません。</strong> 運営者が内容を確認します。削除の時期や実施は確約できません。</p>
     <p>削除が実施されると、今のアカウントでログインできなくなり、ニックネーム、レート、戦績、対戦履歴、タワー・デイリーの記録、スキン、チャットなどを利用できなくなります。元に戻せません。</p>
     <p>Googleアカウント自体は残ります。対戦相手の履歴、通報・監査に必要な情報、共有済みの内容や端末上の記録が残る場合があります。</p>
-    <p>受付中はここから取り消せます。ゲストの方はブラウザのデータを消さないでください。</p>
+    <p>消去処理に入る前まで、ここから取り消せます。処理開始後はログインや取消ができません。ゲストの方はブラウザのデータを消さないでください。</p>
     <a class="play-health" href="/privacy.html#deletion" target="_blank" rel="noopener noreferrer">申請情報の取り扱いを確認する ↗</a>
+    <button type="button" class="btn-ghost" id="deletionConsent" hidden>消去の意思を再確認する</button>
     <button type="button" class="btn-ghost" id="deletionAction" hidden></button>
     <div id="deletionConfirm" hidden>
       <p id="deletionPrompt"></p>
@@ -2106,6 +2107,15 @@
     };
 
     (() => {
+      // Do not fall back to the legacy storage adapter when assets are mixed.
+      if(typeof CVAccount==='undefined' || typeof CVAccount.authStorage!=='function' ||
+         typeof CVAccount.protectSession!=='function'){
+        const notice=document.createElement('p');
+        notice.setAttribute('role','alert');
+        notice.textContent='ゲームのファイルが揃っていません。ページを再読み込みしてください。';
+        document.body.replaceChildren(notice);
+        return;
+      }
       const LOGICAL_W = 600;
       const LOGICAL_H = 400;
       const CUP_LOGICAL_W = 76;
@@ -3607,7 +3617,7 @@
                 persistSession: true,
                 autoRefreshToken: true,
                 detectSessionInUrl: false,
-                storage: authStorage,
+                storage: CVAccount.authStorage(authStorage,IS_AUTOSEARCH_TAB?'sb-cupvision-tab2-auth':CVAccount.mainKey),
                 flowType:'pkce',
                 storageKey: IS_AUTOSEARCH_TAB ? 'sb-cupvision-tab2-auth' : CVAccount.mainKey
               }
@@ -9911,6 +9921,7 @@
         try {
           if (!operations) {
             const module=await import('./operations.js');
+            if(module.accountStorageVersion!==2) throw Error('CUP VISION: incompatible operations assets');
             operations=module.operations(RankedService.sb,opsEntry,RankedService.profile.userId);
           }
           if (!el.startScreen.classList.contains('hidden')) operations();

@@ -4,10 +4,12 @@ const {chromium}=require('playwright');
 const assert=require('node:assert/strict');
 const {createHash}=require('node:crypto');
 const fs=require('node:fs'), path=require('node:path');
-const origin='https://cup-vision.unkn0wn-games.workers.dev';
-const project='https://rpcktfgokbtqfgwiavlt.supabase.co';
-const key='sb-cupvision-main-auth',root=path.resolve('dist');
-const csp=fs.readFileSync('dist/_headers','utf8').match(/Content-Security-Policy: (.+)/)[1];
+const web=process.argv[2]==='--staging-https';
+const staging=web||process.argv[2]==='--staging';
+const origin=web?'https://cup-vision-staging.unkn0wn-games.workers.dev':staging?'http://localhost:43120':'https://cup-vision.unkn0wn-games.workers.dev';
+const project=staging?'https://ogoisztrzwhmkqdzoczg.supabase.co':'https://rpcktfgokbtqfgwiavlt.supabase.co';
+const key=staging?'sb-cv-stage-main':'sb-cupvision-main-auth',root=path.resolve(web?'dist-staging-https':staging?'dist-staging':'dist');
+const csp=fs.readFileSync(path.join(root,'_headers'),'utf8').match(/Content-Security-Policy: (.+)/)[1];
 const captcha=csp.includes('challenges.cloudflare.com');
 const id=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
 const A=id(1),B=id(2),C=id(3);
@@ -185,6 +187,7 @@ async function run(browser){
   await p.context().close();
 
   const pc=await setup(1440,960);
+  await snap(pc,'welcome-desktop');
   await go(pc,'accountLogin');await callback(pc,A);
   await name(pc,'ナツメ');assert.equal(signups,1);
   await pc.waitForSelector('#opsOpen');
