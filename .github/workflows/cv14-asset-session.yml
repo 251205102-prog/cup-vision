@@ -1,0 +1,63 @@
+name: CUP VISION staging asset session proof (one shot)
+on:
+  push:
+    branches: [staging-control]
+    paths: ['.github/workflows/cv14-asset-session.yml']
+permissions: {}
+concurrency:
+  group: cv14-staging-control
+  cancel-in-progress: false
+jobs:
+  session-only:
+    if: >-
+      github.repository == '251205102-prog/cup-vision' &&
+      github.event_name == 'push' &&
+      github.ref == 'refs/heads/staging-control' &&
+      github.ref_protected
+    environment: cv14-staging-control
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Install exact independently reviewed control modules without secrets
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          mkdir -m 700 "$RUNNER_TEMP/cv14-reviewed"
+          cp tools/cloudflare-staging-auth.cjs "$RUNNER_TEMP/cv14-reviewed/"
+          cd "$RUNNER_TEMP/cv14-reviewed"
+          base=https://raw.githubusercontent.com/251205102-prog/cup-vision/0cb4839ca90398344d7bd1f14d00fc845a421250/tools
+          for module in cloudflare-staging-assets-proof cv14-asset-session; do
+            curl --fail --silent --show-error --proto '=https' --globoff --max-time 12 --max-filesize 22000 --output "$module.cjs" "$base/$module.cjs"
+          done
+          printf '%s\n' \
+            '6314c1aea3a675c609297b8e3b60fc78539334cb9aab6bbac19d8327bc9f06ae  cloudflare-staging-auth.cjs' \
+            '34e2180c3289d648e63afd0cefec7555305989e73bde7f312bf25244f6da7be6  cloudflare-staging-assets-proof.cjs' \
+            'f2a0314b322394982da263ecd60335ebc71c6ac332d830a9ed5c62b8ffee3d98  cv14-asset-session.cjs' | sha256sum -c
+      - name: Request exactly one stage asset session (no asset bytes or deploy)
+        if: vars.CV14_STAGE_SESSION_INTENT != '' && github.run_attempt == '2'
+        shell: bash
+        env:
+          CV14_STAGE_SESSION_INTENT: ${{ vars.CV14_STAGE_SESSION_INTENT }}
+          CV14_STAGING_DEPLOYMENT_FINGERPRINT: ${{ secrets.CV14_STAGING_DEPLOYMENT_FINGERPRINT }}
+          CV14_STAGING_CF_ACCOUNT_ID: ${{ vars.CV14_STAGING_CF_ACCOUNT_ID }}
+          CV14_STAGING_ACTIVE_VERSION: ${{ vars.CV14_STAGING_ACTIVE_VERSION }}
+          CV14_STAGING_CF_TOKEN: ${{ secrets.CV14_STAGING_CF_TOKEN }}
+        run: |
+          set -euo pipefail
+          [[ "$CV14_STAGE_SESSION_INTENT" == "$GITHUB_SHA:$GITHUB_RUN_ID:$GITHUB_RUN_ATTEMPT" ]]
+          export CV14_STAGE_APPROVED_SESSION_SHA="$GITHUB_SHA"
+          export CV14_STAGE_APPROVED_SESSION_RUN="$GITHUB_RUN_ID"
+          export CV14_STAGE_APPROVED_SESSION_ATTEMPT="$GITHUB_RUN_ATTEMPT"
+          export CV14_STAGING_ASSET_SESSION_ENABLED=true
+          node "$RUNNER_TEMP/cv14-reviewed/cv14-asset-session.cjs"
