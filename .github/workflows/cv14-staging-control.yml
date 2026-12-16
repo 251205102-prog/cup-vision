@@ -1,0 +1,41 @@
+# Auth step stays disabled during control-branch bootstrap.
+name: CUP VISION staging credential readiness (read only)
+on:
+  push:
+    branches: [staging-control]
+permissions: {}
+concurrency:
+  group: cv14-staging-control
+  cancel-in-progress: false
+jobs:
+  readiness:
+    if: >-
+      github.repository == '251205102-prog/cup-vision' &&
+      github.event_name == 'push' &&
+      github.ref == 'refs/heads/staging-control' &&
+      github.ref_protected
+    environment: cv14-staging-control
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Verify checkout
+        run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Verify expiring staging token and active deployment without writing
+        if: ${{ false }}
+        env:
+          CV14_STAGING_AUTH_ENABLED: ${{ vars.CV14_STAGING_AUTH_ENABLED }}
+          CV14_STAGING_CF_ACCOUNT_ID: ${{ vars.CV14_STAGING_CF_ACCOUNT_ID }}
+          CV14_STAGING_ACTIVE_VERSION: ${{ vars.CV14_STAGING_ACTIVE_VERSION }}
+          CV14_STAGING_ACTIVE_DEPLOYMENT: ${{ vars.CV14_STAGING_ACTIVE_DEPLOYMENT }}
+          CV14_STAGING_CF_TOKEN: ${{ secrets.CV14_STAGING_CF_TOKEN }}
+        run: node tools/cv14-control-auth.cjs
