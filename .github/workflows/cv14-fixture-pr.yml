@@ -1,0 +1,69 @@
+name: CV14 synthetic staging preflight
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+permissions:
+  contents: read
+concurrency:
+  group: cv14-fixture-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  fixture:
+    if: github.repository == '251205102-prog/cup-vision' && github.event.pull_request.number == 20
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      CURRENT: feb075568ed9b31c27618d12ebe0670fa9e83d3f
+      BASE: c3201e1e1274887790fe215048aeccf30a2e1913
+      TOOL_SHA: c13566f3d6acb859ac68d66bee897b754588ea971412680b7748c5b02d5c6e0e
+      EVIDENCE_SHA: a0a4c95ae29c1764ae285963f5974f6a8c7beb57ec91f69eea4de0696b15941c
+    steps:
+      - name: Read tracked fixture builder
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            ops/cv14/fixture/rebuilder.cjs
+            tests/cv14-one-shot-witness.cjs
+          sparse-checkout-cone-mode: false
+      - name: Use pinned Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '24.24.0'
+          package-manager-cache: false
+      - name: Fetch exact public Git objects anonymously
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          sha256sum --check --status <<<"$TOOL_SHA  ops/cv14/fixture/rebuilder.cjs"
+          pin="$RUNNER_TEMP/cv14-fixture/source"
+          mkdir -p "$pin"
+          git init -q "$pin"
+          env -i PATH="$PATH" GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_TERMINAL_PROMPT=0 \
+            timeout 180 git -C "$pin" -c credential.helper= -c http.followRedirects=false fetch --no-tags --depth=1 https://github.com/251205102-prog/cup-vision.git "$CURRENT" "$BASE"
+          test "$(git -C "$pin" rev-parse "$CURRENT^{tree}")" = 1329cc5b854562ee7dee6576dc63c5de3cdb6626
+          test "$(git -C "$pin" rev-parse "$BASE^{tree}")" = 7b3fd41cf3b173234b05833f5d9c9c5beaa02f08
+      - name: Rebuild synthetic fixture without network or credentials
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          tool="$GITHUB_WORKSPACE/ops/cv14/fixture/rebuilder.cjs"
+          sha256sum --check --status <<<"$TOOL_SHA  $tool"
+          scratch="$RUNNER_TEMP/cv14-fixture"
+          cd "$scratch/source"
+          if ! {
+            timeout 45 sudo unshare --net -- setpriv --reuid="$(id -u)" --regid="$(id -g)" --init-groups env -i PATH="$PATH" node "$tool" --fixture "$scratch/bundle" &&
+            timeout 45 sudo unshare --net -- setpriv --reuid="$(id -u)" --regid="$(id -g)" --init-groups env -i PATH="$PATH" node "$tool" --verify-fixture "$scratch/bundle"
+          } >"$scratch/fixture.log" 2>&1; then
+            echo 'BLOCKED: network-isolated fixture did not complete'
+            exit 1
+          fi
+          sha256sum --check --status <<<"$EVIDENCE_SHA  $scratch/bundle/evidence.json"
+          echo "PASS: synthetic only; pinned source $CURRENT; no hosting, deployment, or live authorization evidence."
+      - name: Check durable witness against two real process interruptions (mock provider)
+        shell: bash
+        run: |
+          sudo unshare --net -- setpriv --reuid="$(id -u)" --regid="$(id -g)" --init-groups \
+            env -i PATH="$PATH" node --test tests/cv14-one-shot-witness.cjs
