@@ -1,4 +1,4 @@
-# Auth step stays disabled during control-branch bootstrap.
+# Read-only stage readiness; auth disabled by default in the protected Environment.
 name: CUP VISION staging credential readiness (read only)
 on:
   push:
@@ -31,8 +31,9 @@ jobs:
           node-version: '24'
           package-manager-cache: false
       - name: Verify expiring staging token and active deployment without writing
-        if: ${{ false }}
+        if: vars.CV14_STAGING_AUTH_ENABLED == 'true'
         env:
+          CV14_STAGING_MODE: 'discover'
           CV14_STAGING_AUTH_ENABLED: ${{ vars.CV14_STAGING_AUTH_ENABLED }}
           CV14_STAGING_CF_ACCOUNT_ID: ${{ vars.CV14_STAGING_CF_ACCOUNT_ID }}
           CV14_STAGING_ACTIVE_VERSION: ${{ vars.CV14_STAGING_ACTIVE_VERSION }}
