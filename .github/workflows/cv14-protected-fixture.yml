@@ -1,0 +1,65 @@
+name: CV14 protected fixture handoff
+on:
+  push:
+    branches: [staging-control]
+    paths: ['.github/workflows/cv14-protected-fixture.yml']
+permissions: {}
+concurrency:
+  group: cv14-protected-fixture-${{ github.run_id }}
+  cancel-in-progress: false
+jobs:
+  receipt:
+    if: github.repository == '251205102-prog/cup-vision' && github.ref == 'refs/heads/staging-control' && github.ref_protected
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Report fixture attempt without writes
+        shell: bash
+        run: |
+          if [[ "$GITHUB_RUN_ATTEMPT" == 1 ]]; then
+            echo 'FIXTURE_FIRST_ATTEMPT_ONLY'
+          else
+            echo 'FIXTURE_REPLAY_BLOCKED'
+          fi
+  fixture:
+    if: github.repository == '251205102-prog/cup-vision' && github.ref == 'refs/heads/staging-control' && github.ref_protected && github.run_attempt == '1'
+    environment: cv14-staging-control
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '24.24.0'
+          package-manager-cache: false
+      - name: Fetch pinned public fixture inputs without credentials
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          d="$RUNNER_TEMP/cv14-protected-fixture"
+          mkdir -p "$d/source"
+          prefix=https://raw.githubusercontent.com/251205102-prog/cup-vision/7e1637eedd1f7f8d9d12a1a9d7c6bca9b411a29e
+          curl --fail --silent --show-error --max-time 15 "$prefix/ops/cv14/fixture/rebuilder.cjs" -o "$d/rebuilder.cjs"
+          curl --fail --silent --show-error --max-time 15 "$prefix/tests/cv14-one-shot-witness.cjs" -o "$d/witness.cjs"
+          printf '%s  %s\n' 'c13566f3d6acb859ac68d66bee897b754588ea971412680b7748c5b02d5c6e0e' "$d/rebuilder.cjs" '51092ef5215e8ba622acde3b31f616ebfc658182b5841e0495b666d8a209f2ff' "$d/witness.cjs" | sha256sum --check --status
+          git init -q "$d/source"
+          env -i PATH="$PATH" GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_TERMINAL_PROMPT=0 \
+            timeout 160 git -C "$d/source" -c credential.helper= -c http.followRedirects=false fetch --no-tags --depth=1 https://github.com/251205102-prog/cup-vision.git feb075568ed9b31c27618d12ebe0670fa9e83d3f c3201e1e1274887790fe215048aeccf30a2e1913
+          test "$(git -C "$d/source" rev-parse 'feb075568ed9b31c27618d12ebe0670fa9e83d3f^{tree}')" = 1329cc5b854562ee7dee6576dc63c5de3cdb6626
+          test "$(git -C "$d/source" rev-parse 'c3201e1e1274887790fe215048aeccf30a2e1913^{tree}')" = 7b3fd41cf3b173234b05833f5d9c9c5beaa02f08
+      - name: Prove protected local-only handoff (synthetic)
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          d="$RUNNER_TEMP/cv14-protected-fixture"
+          cd "$d/source"
+          sandbox() {
+            timeout 45 sudo unshare --net -- setpriv --reuid="$(id -u)" --regid="$(id -g)" --init-groups env -i PATH="$PATH" node "$@"
+          }
+          sandbox "$d/rebuilder.cjs" --fixture "$d/bundle"
+          sandbox "$d/rebuilder.cjs" --verify-fixture "$d/bundle"
+          printf '%s  %s\n' a0a4c95ae29c1764ae285963f5974f6a8c7beb57ec91f69eea4de0696b15941c "$d/bundle/evidence.json" | sha256sum --check --status
+          sandbox --test "$d/witness.cjs"
+          echo 'VERIFIED_SYNTHETIC_ONLY; no provider write or credential'
