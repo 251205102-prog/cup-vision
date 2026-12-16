@@ -1,0 +1,38 @@
+name: CUP VISION staging token expiry (read only)
+on:
+  push:
+    branches: [staging-control]
+    paths: ['.github/workflows/cv14-token-expiry.yml']
+permissions: {}
+concurrency:
+  group: cv14-staging-control
+  cancel-in-progress: false
+jobs:
+  expiry:
+    if: >-
+      github.repository == '251205102-prog/cup-vision' &&
+      github.event_name == 'push' &&
+      github.ref == 'refs/heads/staging-control' &&
+      github.ref_protected
+    environment: cv14-staging-control
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    permissions: {}
+    steps:
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Verify exact independently reviewed expiry checker (no secret)
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          curl --fail --silent --show-error --proto '=https' --max-time 12 --max-filesize 12000 --output cv14-ttl.cjs https://raw.githubusercontent.com/251205102-prog/cup-vision/0cb4839ca90398344d7bd1f14d00fc845a421250/tools/cloudflare-token-ttl.cjs
+          printf '%s\n' '0227bbb2af4c0ddf298bca4c6e54755c4355d5e987add657d85b42b832e36bd5  cv14-ttl.cjs' | sha256sum -c
+      - name: Read token status and seven-day expiry threshold
+        if: vars.CV14_STAGING_AUTH_ENABLED == 'true'
+        env:
+          CV_CF_ACCOUNT_ID: ${{ vars.CV14_STAGING_CF_ACCOUNT_ID }}
+          CV_CF_STAGING_TOKEN: ${{ secrets.CV14_STAGING_CF_TOKEN }}
+        run: node "$RUNNER_TEMP/cv14-ttl.cjs"
