@@ -23,3 +23,16 @@ test('trusted run can pass validated metadata to the existing read-only verifier
   assert.equal(result.ok,true);
   assert.doesNotMatch(JSON.stringify(result),/not-live/);
 });
+
+test('explicit discovery mode distinguishes read-only success and never publishes fingerprint or raw fields',async()=>{
+  const guarded={...env,CV14_STAGING_MODE:'discover'};
+  const never=async()=>{throw Error('exact verifier used');};
+  const good=await main(guarded,never,async()=>({stage:'deployment',readOnly:true,
+    code:'STAGING_DEPLOYMENT_FINGERPRINT_DISCOVERED',fingerprint:'a'.repeat(64)}));
+  assert.deepEqual(good,{stage:'deployment',code:'STAGING_ACTIVE_VERSION_DISCOVERED_READ_ONLY',readOnly:true});
+  assert.equal(Object.hasOwn(good,'ok'),false);
+  assert.equal((await main(guarded,never,async()=>({ok:true,readOnly:true,
+    code:'STAGING_DEPLOYMENT_FINGERPRINT_DISCOVERED',fingerprint:'a'.repeat(64)}))).code,'DISCOVERY_UNVERIFIED');
+  const denied=await main(guarded,never,async()=>({ok:false,stage:'token',code:'AUTH_REJECTED',raw:'not for logs'}));
+  assert.deepEqual(denied,{ok:false,stage:'token',code:'AUTH_REJECTED'});
+});

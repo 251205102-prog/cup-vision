@@ -105,3 +105,54 @@ test('malformed account cannot redirect bearer credentials',async()=>{
   assert.deepEqual(await result,fail('config','ACCOUNT_UNVERIFIED'));
   assert.equal(calls.length,0);
 });
+
+const {
+  discoverCloudflareStagingDeploymentFingerprint: discover,
+  recheckCloudflareStagingDeploymentFingerprint: recheck,
+} = require('../tools/cloudflare-staging-auth.cjs');
+function readOnly(fn, value = active, overrides = {}, tokenState = auth) {
+  const accountId = 'a'.repeat(32);
+  const calls = [];
+  const result = fn({
+    token, accountId, expectedVersionId, now,
+    fetchImpl: async (url, options) => {
+      calls.push({ url, options });
+      if (url.endsWith('/tokens/verify')) return success(tokenState);
+      if (url.endsWith('/workers/scripts/cup-vision-staging/deployments?per_page=1')) return success(value);
+      throw Error('unexpected fixture request');
+    },
+    ...overrides,
+  });
+  return { accountId, calls, result };
+}
+test('discovery returns only domain-separated SHA256 fingerprint, never exact-gate ok, IDs, or token', async () => {
+  const { accountId, calls, result } = readOnly(discover);
+  const expected = require('node:crypto').createHash('sha256')
+    .update(JSON.stringify(['cv-stage-deployment-v1', accountId, 'cup-vision-staging', expectedDeploymentId]))
+    .digest('hex');
+  assert.deepEqual(await result, {readOnly:true,stage:'deployment',code:'STAGING_DEPLOYMENT_FINGERPRINT_DISCOVERED',fingerprint:expected});
+  assert.equal(calls.length,2);
+  assert.ok(calls.every(x=>x.options.method==='GET' && x.options.redirect==='manual'));
+  const invalidExact=await readOnly(verify).result;
+  assert.deepEqual(invalidExact,fail('config','BASELINE_INVALID'));
+});
+test('discovery rejects malformed UUID, mismatched version, non-100% traffic and token failure', async () => {
+  for (const entry of [
+    {...active.deployments[0],id:'untrusted-id'},
+    {...active.deployments[0],versions:[{version_id:expectedDeploymentId,percentage:100}]},
+    {...active.deployments[0],versions:[{version_id:expectedVersionId,percentage:50}]},
+  ]) assert.deepEqual(await readOnly(discover,{deployments:[entry,active.deployments[0]]}).result,fail('deployment','BASELINE_UNVERIFIED'));
+  const expired = readOnly(discover, active, {}, { ...auth,status:'expired' });
+  assert.deepEqual(await expired.result, fail('token','TOKEN_INACTIVE'));
+  assert.equal(expired.calls.length,1);
+});
+test('fingerprint recheck is read-only; rejects deployment UUID replacement even for identical version', async () => {
+  const {fingerprint}=await readOnly(discover).result;
+  const option={expectedDeploymentFingerprint:fingerprint};
+  assert.deepEqual(await readOnly(recheck,active,option).result,{readOnly:true,stage:'deployment',code:'STAGING_DEPLOYMENT_FINGERPRINT_MATCHED',fingerprint});
+  const superseding={deployments:[{...active.deployments[0],id:expectedVersionId}]};
+  assert.deepEqual(await readOnly(recheck,superseding,option).result,fail('deployment','DEPLOYMENT_FINGERPRINT_MISMATCH'));
+  const bad=readOnly(recheck,active,{expectedDeploymentFingerprint:expectedDeploymentId});
+  assert.deepEqual(await bad.result,fail('config','BASELINE_INVALID'));
+  assert.equal(bad.calls.length,0);
+});

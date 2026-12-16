@@ -1,5 +1,7 @@
 'use strict';
 
+const { createHash } = require('node:crypto');
+
 // Deployment authorization preflight only. An OK result proves a scoped read,
 // not asset-upload permission or authorization to promote a new version.
 const API = 'https://api.cloudflare.com/client/v4';
@@ -65,17 +67,20 @@ async function read(fetchImpl, url, token, stage) {
   }
 }
 
-async function verifyCloudflareStagingCredential({
+async function readActiveStagingBaseline({
   token,
   accountId, // Independently configured on the trusted controller, never sourced from a PR.
   expectedVersionId,
   expectedDeploymentId,
+  expectedDeploymentFingerprint,
   fetchImpl = globalThis.fetch,
   now = Date.now,
-} = {}) {
+} = {}, mode) {
   if (typeof token !== 'string' || !/^[\x21-\x7e]{16,512}$/.test(token)) return failure('config', 'TOKEN_INVALID');
   if (typeof expectedVersionId !== 'string' || !UUID.test(expectedVersionId) ||
-      typeof expectedDeploymentId !== 'string' || !UUID.test(expectedDeploymentId) ||
+      (mode === 'exact' && (typeof expectedDeploymentId !== 'string' || !UUID.test(expectedDeploymentId))) ||
+      (mode === 'fingerprint' && (typeof expectedDeploymentFingerprint !== 'string' ||
+          !/^[a-f0-9]{64}$/.test(expectedDeploymentFingerprint))) ||
       typeof fetchImpl !== 'function' || typeof now !== 'function') return failure('config', 'BASELINE_INVALID');
   if (typeof accountId !== 'string' || !/^[a-f0-9]{32}$/.test(accountId)) return failure('config', 'ACCOUNT_UNVERIFIED');
   const path = API + '/accounts/' + accountId;
@@ -93,14 +98,38 @@ async function verifyCloudflareStagingCredential({
   const deployment = await read(fetchImpl, path + '/workers/scripts/' + WORKER + '/deployments?per_page=1', token, 'deployment');
   if (!deployment.ok) return deployment;
   const entry = Array.isArray(deployment.data.deployments) ? deployment.data.deployments[0] : null;
-  if (!entry || entry.id !== expectedDeploymentId || !Array.isArray(entry.versions) || entry.versions.length !== 1 ||
+  if (!entry || typeof entry.id !== 'string' || !UUID.test(entry.id) ||
+      (mode === 'exact' && entry.id !== expectedDeploymentId) ||
+      !Array.isArray(entry.versions) || entry.versions.length !== 1 ||
       entry.versions[0]?.version_id !== expectedVersionId || entry.versions[0]?.percentage !== 100) {
     return failure('deployment', 'BASELINE_UNVERIFIED');
   }
   const finished = now();
   if (!Number.isFinite(finished) || finished < current) return failure('token', 'TOKEN_DATES_UNVERIFIED');
   if (expires - finished < MIN_TTL) return failure('token', 'TOKEN_EXPIRING_SOON');
-  return { ok: true, stage: 'deployment', code: 'ACTIVE_STAGING_BASELINE_READ' };
+  if (mode === 'exact') return { ok: true, stage: 'deployment', code: 'ACTIVE_STAGING_BASELINE_READ' };
+  const fingerprint = createHash('sha256')
+    .update(JSON.stringify(['cv-stage-deployment-v1', accountId, WORKER, entry.id.toLowerCase()]))
+    .digest('hex');
+  if (mode === 'fingerprint' && fingerprint !== expectedDeploymentFingerprint) {
+    return failure('deployment', 'DEPLOYMENT_FINGERPRINT_MISMATCH');
+  }
+  // Deliberately no 'ok' or deployment ID: a consumer of the exact-mode
+  // contract cannot mistake either metadata read for its successful gate.
+  return {
+    readOnly: true,
+    stage: 'deployment',
+    code: mode === 'fingerprint' ? 'STAGING_DEPLOYMENT_FINGERPRINT_MATCHED' : 'STAGING_DEPLOYMENT_FINGERPRINT_DISCOVERED',
+    fingerprint,
+  };
 }
 
-module.exports = { verifyCloudflareStagingCredential };
+function verifyCloudflareStagingCredential(options) { return readActiveStagingBaseline(options, 'exact'); }
+function discoverCloudflareStagingDeploymentFingerprint(options) { return readActiveStagingBaseline(options, 'discover'); }
+function recheckCloudflareStagingDeploymentFingerprint(options) { return readActiveStagingBaseline(options, 'fingerprint'); }
+
+module.exports = {
+  verifyCloudflareStagingCredential,
+  discoverCloudflareStagingDeploymentFingerprint,
+  recheckCloudflareStagingDeploymentFingerprint,
+};
