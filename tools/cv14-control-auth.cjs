@@ -21,6 +21,15 @@ async function main(env, verify=verifyCloudflareStagingCredential, discover=disc
     const r=await discover(params);
     if(r?.readOnly===true && r.code==='STAGING_DEPLOYMENT_FINGERPRINT_DISCOVERED' &&
         typeof r.fingerprint==='string' && /^[a-f0-9]{64}$/.test(r.fingerprint) && !Object.hasOwn(r,'ok')) {
+      if(env.CV14_ATTESTATION_PUBLIC_KEY) {
+        try {
+          const {sealFingerprint}=require('./cv14-attestation-seal.cjs');
+          const sealed=sealFingerprint(r.fingerprint,env.CV14_ATTESTATION_PUBLIC_KEY);
+          return {stage:'deployment',code:'STAGING_ACTIVE_VERSION_DISCOVERED_READ_ONLY',readOnly:true,sealed};
+        } catch {
+          return {stage:'config',code:'ATTESTATION_RECIPIENT_INVALID',ok:false};
+        }
+      }
       return {stage:'deployment',code:'STAGING_ACTIVE_VERSION_DISCOVERED_READ_ONLY',readOnly:true};
     }
     if(r?.ok===false && ['config','token','deployment'].includes(r.stage) &&
