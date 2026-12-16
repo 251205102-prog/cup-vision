@@ -1,0 +1,30 @@
+name: CV14 shadow policy fixtures only
+on:
+  pull_request:
+    branches: [staging-control]
+    types: [opened, synchronize, reopened, ready_for_review]
+permissions:
+  contents: read
+concurrency:
+  group: cv14-shadow-policy-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  mock-policy:
+    name: cv14-shadow-policy-fixtures
+    if: github.repository == '251205102-prog/cup-vision' && github.base_ref == 'staging-control' && github.head_ref == 'cv14/solo-gate-fixture-ci' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          sparse-checkout: ops/cv14/solo-policy-fixture
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '24.24.0'
+          package-manager-cache: false
+      - name: Run only synthetic policy fixtures with network disabled
+        shell: bash
+        run: |
+          sudo unshare --net -- setpriv --reuid="$(id -u)" --regid="$(id -g)" --init-groups \
+            env -i PATH="$PATH" node --test ops/cv14/solo-policy-fixture/policy.test.cjs
