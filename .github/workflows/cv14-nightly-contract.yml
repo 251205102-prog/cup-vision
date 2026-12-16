@@ -32,4 +32,6 @@ jobs:
             env -i PATH="$PATH" HOME="$HOME" node --test \
               tests/cloudflare-staging-auth.cjs tests/cv14-friend-trial.cjs tests/cv14-hosted-ui.cjs \
               tests/cv14-rollback-policy.cjs tests/nightly-stage-controller.cjs \
-              tests/nightly-stage-db.cjs tests/overnight-preflight.cjs
+              tests/nightly-stage-db.cjs tests/overnight-preflight.cjs \
+              tests/cloudflare-staging-assets-unattached.cjs tests/cv14-asset-bytes-once.cjs \
+              tests/nightly-stage-resume-process.cjs
