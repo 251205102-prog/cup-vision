@@ -141,7 +141,11 @@ function analytics(d){
       small('新規は認証の作成数。ランクは登録試合、フレンドは双方の完了報告が揃った試合、CPUは開始したID数、Towerは直近7日の挑戦開始、デイリーは再挑戦込みの回数です。')));
 }
 
+export const accountStorageVersion=2;
 export function operations(sb,entry,owner){
+  // A pre-upgrade page may import this file long after the deployment.
+  if(typeof CVAccount==='undefined' || typeof CVAccount.protectSession!=='function' ||
+     typeof CVAccount.authStorage!=='function') throw Error('CUP VISION: incompatible account assets');
   const css=document.createElement('link');
   css.rel='stylesheet'; css.href='./operations.css'; document.head.append(css);
   const panel=el('dialog');

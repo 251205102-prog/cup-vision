@@ -63,6 +63,15 @@ const CVAccount = (() => {
     localStorage.setItem(ownerKey,previous || (existing ? original : 'unassigned'));
   }
   function deviceKey(key,secondary){
+    // Both legacy boot paths request a device key before creating the SDK.
+    // Stop the old caller rather than letting it persist an elevated session.
+    if(document.getElementById('termsGate') && !document.getElementById('deletionConsent')){
+      const notice=document.createElement('p');
+      notice.setAttribute('role','alert');
+      notice.textContent='ゲームのファイルが揃っていません。ページを再読み込みしてください。';
+      document.body.replaceChildren(notice);
+      throw Error('CUP VISION: incompatible account assets');
+    }
     const owner=localStorage.getItem(ownerKey);
     if(secondary)return key+':tab2';
     if(original && original===owner)return key;

@@ -2107,6 +2107,15 @@
     };
 
     (() => {
+      // Do not fall back to the legacy storage adapter when assets are mixed.
+      if(typeof CVAccount==='undefined' || typeof CVAccount.authStorage!=='function' ||
+         typeof CVAccount.protectSession!=='function'){
+        const notice=document.createElement('p');
+        notice.setAttribute('role','alert');
+        notice.textContent='ゲームのファイルが揃っていません。ページを再読み込みしてください。';
+        document.body.replaceChildren(notice);
+        return;
+      }
       const LOGICAL_W = 600;
       const LOGICAL_H = 400;
       const CUP_LOGICAL_W = 76;
@@ -9912,6 +9921,7 @@
         try {
           if (!operations) {
             const module=await import('./operations.js');
+            if(module.accountStorageVersion!==2) throw Error('CUP VISION: incompatible operations assets');
             operations=module.operations(RankedService.sb,opsEntry,RankedService.profile.userId);
           }
           if (!el.startScreen.classList.contains('hidden')) operations();
