@@ -82,7 +82,7 @@ test('single proof posts only the independently approved changed public JS bytes
  assert.equal(createHash('sha256').update(Buffer.from(await records[0][1].text(),'base64')).digest('hex'),approvedChangedAssetSha256);
 });
 test('one-asset proof never follows extra requested hash and does not mislabel dedup as bytes sent',async()=>{
- for(const [bucket, code] of [[[[candidate.hash,'0'.repeat(32)]],'BUCKET_INVALID'],[[],'ASSET_BYTES_ALREADY_PRESENT']]){
+ for(const [bucket, code] of [[[[candidate.hash,'0'.repeat(32)]],'SESSION_BUCKET_COUNT_INVALID'],[[],'ASSET_BYTES_ALREADY_PRESENT']]){
   const {result,calls}=setup({fn:single,overrides:{approvedChangedAssetSha256,rawPublicAsset},mutations:[ok({buckets:bucket,jwt:uploadJwt})]});
   assert.deepEqual(await result,{code,batchesAttempted:0,attempted:true,baselineAndVersionInventoryMatched:true});
   assert.equal(calls.filter(([,o])=>o.method==='POST').length,1);
@@ -91,6 +91,46 @@ test('one-asset proof never follows extra requested hash and does not mislabel d
 
 test('even repeating the exact accepted hash in two buckets cannot post a byte',async()=>{
   const t=setup({mutations:[ok({buckets:[[candidate.hash],[candidate.hash]],jwt:uploadJwt})]});
-  assert.equal((await t.result).code,'BUCKET_INVALID');
+  assert.equal((await t.result).code,'SESSION_BUCKET_COUNT_INVALID');
   assert.equal(t.calls.filter(([,o])=>o.method==='POST').length,1);
+});
+test('official opaque JWT string and 201 completion accepted without local claim assumptions',async()=>{
+ for(const bearer of ['fixture-opaque+token/_~==', part({alg:'provider-new'})+'.'+part({scope:'fixture'})+'.x']){
+  const opaqueCompletion='fixture-opaque-completion+._/~==';
+  const {result,calls}=setup({mutations:[ok({buckets:[[candidate.hash]],jwt:bearer}),ok({jwt:opaqueCompletion},201)]});
+  assert.deepEqual(await result,{code:'ASSET_BYTES_COMPLETED_UNATTACHED',batchesAttempted:1,attempted:true,baselineAndVersionInventoryMatched:true});
+  const posts=calls.filter(([,o])=>o.method==='POST');
+  assert.equal(posts.length,2);
+  assert.equal(posts[1][1].headers.authorization,'Bearer '+bearer);
+  assert.ok(!JSON.stringify(await result).includes(opaqueCompletion));
+ }
+});
+test('splits fixed bucket/bearer failure codes, never emits claims or follows alternate endpoint',async()=>{
+ const numericExpired=part({alg:'ignored'})+'.'+part({exp:Math.floor(now()/1000)-1})+'.x';
+ for(const [result,code] of [
+  [{buckets:[[candidate.hash]],jwt:'bad\r\nX-Test:1'},'SESSION_BEARER_UNSAFE_OR_MISSING'],
+  [{buckets:[[candidate.hash]],jwt:'bad \u00e9'},'SESSION_BEARER_UNSAFE_OR_MISSING'],
+  [{buckets:[[candidate.hash]]},'SESSION_BEARER_UNSAFE_OR_MISSING'],
+  [{jwt:uploadJwt},'SESSION_BUCKETS_MISSING'],
+  [{jwt:uploadJwt,buckets:null},'SESSION_BUCKETS_SHAPE_INVALID'],
+  [{jwt:uploadJwt,buckets:[candidate.hash]},'SESSION_BUCKETS_SHAPE_INVALID'],
+  [{jwt:uploadJwt,buckets:[[]]},'SESSION_BUCKET_COUNT_INVALID'],
+  [{jwt:uploadJwt,buckets:[['0'.repeat(32)]]},'SESSION_BUCKET_HASH_INVALID'],
+  [{jwt:jwt('single unsupported',true),buckets:[[candidate.hash]]},'SESSION_MULTIPART_UNSUPPORTED'],
+  [{jwt:numericExpired,buckets:[[candidate.hash]]},'SESSION_EXPIRED'],
+ ]){
+  const r=setup({mutations:[ok(result)]});
+  assert.equal((await r.result).code,code);
+  assert.equal(r.calls.filter(([,o])=>o.method==='POST').length,1);
+ }
+});
+test('strict final 201 with body success plus safe completion bearer remains necessary',async()=>{
+ for(const response of [
+  ok({jwt:'completion-opaque'},202),ok({},201),ok({jwt:'wrong whitespace'},201),
+  ok({jwt:'wrong\n'},201),Response.json({success:false,result:{jwt:'completion-opaque'}},{status:201}),
+ ]){
+  const r=setup({mutations:[ok({buckets:[[candidate.hash]],jwt:'upload-opaque'}),response]});
+  assert.ok(['COMPLETION_UNVERIFIED','POST_SCHEMA_INVALID'].includes((await r.result).code));
+  assert.equal(r.calls.filter(([,o])=>o.method==='POST').length,2);
+ }
 });

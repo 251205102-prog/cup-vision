@@ -23,3 +23,8 @@ test('separates actual byte transfer, dedup, and ambiguous provider state',async
     assert.equal((await main(env,null,async()=>result)).status,status);
   }
 });
+
+test('safe coarse session diagnostics survive redaction, opaque values never pass',async()=>{
+  const r=await main(env,null,async()=>({code:'SESSION_BUCKETS_MISSING',jwt:'opaque-fixture'}));
+  assert.deepEqual(r,{status:'STOP',code:'SESSION_BUCKETS_MISSING'});
+});

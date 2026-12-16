@@ -13,22 +13,31 @@ const CHANGED_MIME = 'text/javascript; charset=utf-8';
 const MAX_BODY_BYTES = 64*1024, ATTEMPT_TIMEOUT_MS = 6000, VERSION_PAGE_SIZE = 25, MAX_VERSION_PAGES = 4;
 const hash = value => createHash('sha256').update(value).digest('hex');
 
-function providerJwt(value, now) {
-  // Check opaque JWT envelope, non-none signing alg, and short session expiry.
-  // Authenticity comes from the fixed Cloudflare HTTPS response, not local
-  // signature verification (Cloudflare doesn't publish verification keys here).
-  if (typeof value !== 'string' || value.length > 16000 || !/^[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+){2}$/.test(value)) return null;
+function safeOpaqueAssetBearer(value) {
+  // RFC 6750 b64token syntax, ASCII only, bounded before placing in a header.
+  // These are opaque credentials received over the pinned Cloudflare TLS route.
+  return typeof value === 'string' && value.length > 0 && value.length <= 16000 &&
+    /^[A-Za-z0-9._~+\/-]+=*$/.test(value) && !/[^\x21-\x7e]/.test(value);
+}
+
+function assetBearerHints(value, now) {
+  // Pinned Wrangler only best-effort decodes a known upload-mode hint.
+  // Use unverified numeric expiry solely to fail closed, never to grant access.
+  // Do not log, return or otherwise trust raw claims, alg, or signature.
   try {
-    const [header,payload,signature] = value.split('.');
-    const h = JSON.parse(Buffer.from(header,'base64url').toString('utf8'));
-    const p = JSON.parse(Buffer.from(payload,'base64url').toString('utf8'));
-    const current = Math.floor(now()/1000);
-    if (!['HS256','RS256','ES256','EdDSA','PS256'].includes(h.alg) ||
-        Buffer.from(signature,'base64url').length < 16 || !Number.isSafeInteger(p.exp) ||
-        !Number.isFinite(current) || p.exp <= current || p.exp > current+3660 ||
-        (p.wrangler_single_asset_uploads != null && typeof p.wrangler_single_asset_uploads !== 'boolean')) return null;
-    return {singleOnly:p.wrangler_single_asset_uploads === true};
-  } catch { return null; }
+    const parts=value.split('.');
+    if(parts.length!==3 || !/^[A-Za-z0-9_-]+$/.test(parts[1]))return {};
+    const bytes=Buffer.from(parts[1],'base64url');
+    if(bytes.toString('base64url')!==parts[1])return {};
+    const claims=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));
+    if(!claims || typeof claims!=='object' || Array.isArray(claims))return {};
+    const current=Math.floor(now()/1000);
+    return {
+      singleOnly:Object.hasOwn(claims,'wrangler_single_asset_uploads') && claims.wrangler_single_asset_uploads===true,
+      expired:Object.hasOwn(claims,'exp') && Number.isSafeInteger(claims.exp) &&
+        claims.exp>=0 && Number.isFinite(current) && claims.exp<=current,
+    };
+  } catch { return {}; }
 }
 
 async function boundedSessionJson(response) {
@@ -117,19 +126,25 @@ async function transfer(fetchImpl, accountId, token, base64, now) {
   const session=await mutate(fetchImpl,api+'/scripts/'+WORKER+'/assets-upload-session',
     JSON.stringify({manifest:{[CHANGED_PATH]:{hash:CHANGED_HASH,size:CHANGED_SIZE}}}),token,[200],overall,'application/json');
   if (session.code) return {code:session.code,batchesAttempted:0};
-  const jwt=providerJwt(session.data.jwt,now);
+  if (!safeOpaqueAssetBearer(session.data.jwt)) return {code:'SESSION_BEARER_UNSAFE_OR_MISSING',batchesAttempted:0};
+  if (!Object.hasOwn(session.data,'buckets')) return {code:'SESSION_BUCKETS_MISSING',batchesAttempted:0};
   const buckets=session.data.buckets;
-  if (!jwt || !Array.isArray(buckets)) return {code:'SESSION_SCHEMA_INVALID',batchesAttempted:0};
+  if (!Array.isArray(buckets)) return {code:'SESSION_BUCKETS_SHAPE_INVALID',batchesAttempted:0};
+  const hints=assetBearerHints(session.data.jwt,now);
+  if (hints.expired) return {code:'SESSION_EXPIRED',batchesAttempted:0};
   if (!buckets.length) return {code:'ASSET_BYTES_ALREADY_PRESENT',batchesAttempted:0};
-  if (jwt.singleOnly) return {code:'SESSION_MULTIPART_UNSUPPORTED',batchesAttempted:0};
-  if (buckets.length!==1 || !Array.isArray(buckets[0]) || buckets[0].length!==1 || buckets[0][0]!==CHANGED_HASH)
-    return {code:'BUCKET_INVALID',batchesAttempted:0};
-  if (!providerJwt(session.data.jwt,now)) return {code:'SESSION_EXPIRED',batchesAttempted:0};
+  if (buckets.length!==1) return {code:'SESSION_BUCKET_COUNT_INVALID',batchesAttempted:0};
+  if (!Array.isArray(buckets[0])) return {code:'SESSION_BUCKETS_SHAPE_INVALID',batchesAttempted:0};
+  if (buckets[0].length!==1) return {code:'SESSION_BUCKET_COUNT_INVALID',batchesAttempted:0};
+  if (buckets[0][0]!==CHANGED_HASH) return {code:'SESSION_BUCKET_HASH_INVALID',batchesAttempted:0};
+  if (hints.singleOnly) return {code:'SESSION_MULTIPART_UNSUPPORTED',batchesAttempted:0};
   const data=new FormData();
   data.append(CHANGED_HASH,new Blob([base64],{type:CHANGED_MIME}),CHANGED_HASH);
   const reply=await mutate(fetchImpl,api+'/assets/upload?base64=true',data,session.data.jwt,[201,202],overall);
   if (reply.code) return {code:reply.code,batchesAttempted:1};
-  if (reply.status!==201 || !providerJwt(reply.data.jwt,now)) return {code:'COMPLETION_UNVERIFIED',batchesAttempted:1};
+  if (reply.status!==201 || !safeOpaqueAssetBearer(reply.data.jwt) || assetBearerHints(reply.data.jwt,now).expired) {
+    return {code:'COMPLETION_UNVERIFIED',batchesAttempted:1};
+  }
   // Completion token is discarded. This module cannot attach to any version.
   return {code:'ASSET_BYTES_COMPLETED_UNATTACHED',batchesAttempted:1};
 }
