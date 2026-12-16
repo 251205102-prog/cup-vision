@@ -1,8 +1,0 @@
-{
-  "private": true,
-  "name": "cup-vision-vendor",
-  "dependencies": {
-    "@supabase/supabase-js": "2.120.0",
-    "peerjs": "1.5.4"
-  }
-}
