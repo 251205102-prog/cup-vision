@@ -1,0 +1,65 @@
+name: Isolated ranked WebRTC verification
+on:
+  push:
+    branches:
+      - cv14/isolated-ranked-rtc
+    paths:
+      - 'tools/cv14-ranked-rtc/**'
+      - '.github/workflows/cv14-ranked-rtc.yml'
+permissions:
+  contents: read
+concurrency:
+  group: cv14-isolated-ranked-rtc-one-runner
+  cancel-in-progress: false
+jobs:
+  isolated-ranked:
+    if: github.repository == '251205102-prog/cup-vision' && github.ref == 'refs/heads/cv14/isolated-ranked-rtc' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '24.24.0'
+          package-manager-cache: false
+      - name: Confirm pinned public application and exact fixture files
+        shell: bash
+        run: |
+          set -euo pipefail
+          base=7e1637eedd1f7f8d9d12a1a9d7c6bca9b411a29e
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git merge-base --is-ancestor "$base" HEAD
+          mapfile -t changed < <(git diff --name-only "$base" HEAD)
+          test "${#changed[@]}" -eq 6
+          for file in "${changed[@]}"; do
+            case "$file" in
+              .github/workflows/cv14-ranked-rtc.yml|tools/cv14-ranked-rtc/rank.cjs|tools/cv14-ranked-rtc/wire.cjs|tools/cv14-ranked-rtc/ranked-rp.cjs|tools/cv14-ranked-rtc/package.json|tools/cv14-ranked-rtc/package-lock.json) ;;
+              *) echo 'FAIL INPUT_SCOPE'; exit 1 ;;
+            esac
+            test -f "$file" && test ! -L "$file"
+          done
+          test "$(git hash-object index.html)" = ed6bd038ddb6597fcf4d34e70a2f888607e14c55
+          test "$(git hash-object supabase_integrity_enforce.sql)" = ea4f106476ee9ebef757d7588a656d86a9515859
+          test -x "$(command -v google-chrome)"
+      - name: Build and install pinned test dependencies
+        shell: bash
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+        run: |
+          node build.cjs
+          test ! -e dist/test-tools.js
+          npm ci --prefix tools/cv14-ranked-rtc --registry=https://registry.npmjs.org --ignore-scripts --no-audit --no-fund --fetch-retries=0
+      - name: Verify ranked result, interruption and quit on the runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          export CHROMIUM="$(command -v google-chrome)"
+          for scenario in normal reconnect forfeit; do
+            echo "Fixture case: $scenario"
+            CV_BROWSER_SCENARIO="$scenario" timeout 90s node tools/cv14-ranked-rtc/rank.cjs 820 0
+          done
+

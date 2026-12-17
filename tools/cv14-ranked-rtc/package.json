@@ -1,0 +1,9 @@
+{
+  "name": "cup-vision-isolated-ranked-rtc",
+  "version": "0.0.0",
+  "private": true,
+  "dependencies": {
+    "@electric-sql/pglite": "0.6.3",
+    "playwright": "1.62.1"
+  }
+}
