@@ -1,0 +1,28 @@
+name: Staging friend-match evidence preflight
+on:
+  pull_request:
+    paths:
+      - 'tools/cv14-hosted-match/**'
+      - '.github/workflows/hosted-friend-preflight.yml'
+permissions:
+  contents: read
+concurrency:
+  group: cv14-friend-preflight-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+jobs:
+  friend-evidence-preflight:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Pin tested revision
+        run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Verify offline preflight only
+        run: node --test tools/cv14-hosted-match/friend-browser.test.cjs tools/cv14-hosted-match/friend-db.test.cjs
