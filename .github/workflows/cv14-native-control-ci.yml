@@ -1,0 +1,78 @@
+# Verification-only bootstrap. The owner must separately review the exact diff:
+# an Actions check name does not authenticate this workflow's contents.
+name: CV14 native control presubmit
+'on':
+  pull_request:
+    branches: [staging-control]
+    types: [opened, reopened, synchronize, edited, ready_for_review, converted_to_draft]
+permissions:
+  pull-requests: read
+jobs:
+  cv14-native-control-pr:
+    name: cv14-native-control-pr
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Verify current pull request, test merge and file scope
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          node --input-type=module <<'JS'
+          import { readFileSync } from 'node:fs';
+          import { setTimeout as delay } from 'node:timers/promises';
+          const env = process.env;
+          const repo = '251205102-prog/cup-vision';
+          const base = 'ab02240058876f97be8467946eb674bdfc7bffbb';
+          const branch = 'cv14/native-staging-control-ci';
+          const workflow = '.github/workflows/cv14-native-control-ci.yml';
+          const allowed = new Set([
+            workflow,
+            'ops/cv14/native/cv14-rollback-orchestrator.cjs',
+            'ops/cv14/native/cv14-rollback-policy.cjs',
+            'ops/cv14/native/cloudflare-staging-full-assets-glue.cjs',
+            'ops/cv14/native/cloudflare-staging-unserved-version.cjs'
+          ]);
+          function requireOK(ok, code) { if (!ok) throw new Error(code); }
+          const sha = s => typeof s === 'string' && /^[a-f0-9]{40}$/.test(s);
+          const event = JSON.parse(readFileSync(env.GITHUB_EVENT_PATH, 'utf8'));
+          const n = event.number, head = event.pull_request?.head?.sha, merge = env.GITHUB_SHA;
+          requireOK(env.GITHUB_EVENT_NAME === 'pull_request' && env.GITHUB_REPOSITORY === repo &&
+            Number.isSafeInteger(n) && n > 0 && n !== 22 && env.GITHUB_REF === 'refs/pull/' + n + '/merge' &&
+            sha(head) && sha(merge) && env.GH_TOKEN, 'Unexpected trigger');
+          function verifyIdentity(pr) {
+            requireOK(pr.number === n && pr.state === 'open' && pr.merged === false &&
+              pr.base.ref === 'staging-control' && pr.base.sha === base &&
+              pr.head.ref === branch && pr.head.sha === head &&
+              [pr.base, pr.head].every(x => x.repo.full_name === repo &&
+                String(x.repo.id) === env.GITHUB_REPOSITORY_ID), 'PR identity or revision mismatch');
+          }
+          verifyIdentity(event.pull_request);
+          async function get(suffix = '') {
+            const r = await fetch('https://api.github.com/repos/' + repo + '/pulls/' + n + suffix, {
+              headers: { Accept: 'application/vnd.github+json', Authorization: 'Bearer ' + env.GH_TOKEN,
+                'X-GitHub-Api-Version': '2022-11-28' },
+              redirect: 'error', signal: AbortSignal.timeout(10000)
+            });
+            requireOK(r.status === 200 && !r.headers.has('link'), 'GitHub read incomplete');
+            return r.json();
+          }
+          async function current() {
+            let pr = await get();
+            if (pr.mergeable === null) { await delay(3000); pr = await get(); }
+            verifyIdentity(pr);
+            requireOK(pr.mergeable === true && pr.merge_commit_sha === merge &&
+              Number.isInteger(pr.changed_files) && pr.changed_files > 0 &&
+              pr.changed_files <= allowed.size, 'Stale or unverified test merge');
+            return pr.changed_files;
+          }
+          const count = await current();
+          const files = await get('/files?per_page=100');
+          requireOK(Array.isArray(files) && files.length === count && files.every(f =>
+            allowed.has(f.filename) && f.status === 'added' && !('previous_filename' in f) &&
+            sha(f.sha) && f.additions > 0 && f.deletions === 0), 'Unexpected file change');
+          const paths = new Set(files.map(f => f.filename));
+          requireOK(paths.size === count && paths.has(workflow) && await current() === count,
+            'Incomplete or superseded file inventory');
+          console.log({ n, base, head, merge, count });
+          JS
