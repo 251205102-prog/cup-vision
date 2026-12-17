@@ -58,6 +58,7 @@ jobs:
         run: |
           set -euo pipefail
           export CHROMIUM="$(command -v google-chrome)"
+          export NODE_PATH="$GITHUB_WORKSPACE/tools/cv14-ranked-rtc/node_modules"
           for scenario in normal reconnect forfeit; do
             echo "Fixture case: $scenario"
             CV_BROWSER_SCENARIO="$scenario" timeout 90s node tools/cv14-ranked-rtc/rank.cjs 820 0
