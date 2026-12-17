@@ -1,0 +1,50 @@
+name: WebRTC transport verification (synthetic)
+on:
+  pull_request:
+    paths:
+      - 'tools/cv14-transport/**'
+      - '.github/workflows/transport-verification.yml'
+permissions:
+  contents: read
+concurrency:
+  group: cv14-transport-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+jobs:
+  transport-probe:
+    if: github.repository == '251205102-prog/cup-vision' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.base.ref == 'staging-control' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    defaults:
+      run:
+        working-directory: tools/cv14-transport
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '24.24.0'
+          package-manager-cache: false
+      - name: Confirm tested source and runner-provided Chrome
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          google-chrome --version
+      - name: Install pinned test library only
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+        run: npm ci --ignore-scripts --no-audit --no-fund --fetch-retries=0
+      - name: Verify approved public PeerJS asset hash
+        id: pinned_inputs
+        run: |
+          curl --fail --silent --show-error --max-time 12 \
+            'https://raw.githubusercontent.com/251205102-prog/cup-vision/7e1637eedd1f7f8d9d12a1a9d7c6bca9b411a29e/vendor/peerjs-1.5.4.min.js' -o peerjs-1.5.4.min.js
+          printf '%s\n' 'ad5d8870d1e389914f9cba8d35be313c4327c69ee0a221e482e9bf7621136fe5  peerjs-1.5.4.min.js' | sha256sum -c --status
+      - name: Two context DataChannel on one runner (no remote signaling)
+        run: node transport.cjs local
+      - name: Observe ICE candidates without stage credentials
+        if: always() && !cancelled() && steps.pinned_inputs.outcome == 'success'
+        run: node transport.cjs stun
+      - name: Observe synthetic PeerJS signaling and channel
+        if: always() && !cancelled() && steps.pinned_inputs.outcome == 'success'
+        run: node transport.cjs peer
